@@ -14,6 +14,7 @@ import { Alarms } from "./classes/alarms.js";
 import { Chat } from "./classes/chat.js";
 import type { ChatOptions } from "./types/chat.models.js";
 import { Server } from "./classes/server.js";
+import { hostingUrls } from "./utils/hosting.js";
 
 const MACHHUB_SDK_PATH = "machhub";
 
@@ -173,32 +174,10 @@ export class SDK {
 
       this.applicationID = application_id;
 
-      // Determine the hostname - use window.location in browser, otherwise fallback to localhost
-      const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-      const secured = typeof window !== 'undefined' ? window.location.protocol === 'https:' : false;
-
-      let host = hostname;
-      if (envCfg.hostingMode === 'port' || !envCfg.hostingMode) {
-        if (typeof window !== 'undefined' && envCfg.port !== '61888') {
-          // Behind a reverse proxy (e.g. Caddy on :443): use window.location.host which correctly
-          // omits the internal port (e.g. "machhub.dev" instead of "machhub.dev:6190")
-          host = window.location.host;
-        } else {
-          // Dev server (default port 61888) or non-browser: use explicit hostname:port
-          host = `${hostname}:${envCfg.port}`;
-        }
-      } else if (envCfg.hostingMode === 'path') {
-        host += envCfg.pathHosted;
-      }
-
-      if (!config.httpUrl) {
-        const httpHost = envCfg.hostingMode === 'path' ? `${host}/` : host;
-        config.httpUrl = `${secured ? 'https' : 'http'}://${httpHost}`;
-      }
-
-      if (!config.mqttUrl) {
-        config.mqttUrl = `${secured ? 'wss' : 'ws'}://${host}/mqtt`;
-      }
+      // The URLs come from window.location in a browser, otherwise localhost.
+      const urls = hostingUrls(envCfg, typeof window !== 'undefined' ? window.location : undefined);
+      if (!config.httpUrl) config.httpUrl = urls.httpUrl;
+      if (!config.mqttUrl) config.mqttUrl = urls.mqttUrl;
 
       const { httpUrl, mqttUrl } = config;
 
