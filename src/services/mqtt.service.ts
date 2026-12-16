@@ -212,8 +212,8 @@ export class MQTTService {
     private parseMessage(message: Buffer, topic: string): unknown {
         try {
             return JSON.parse(message.toString());
-        } catch (error) {
-            console.warn("Failed to parse message as JSON '" + topic + "' : ", message.toString());
+        } catch {
+            // Plain string payloads (e.g. UNS string tags) are not JSON; return them as-is.
             return message.toString();
         }
     }
