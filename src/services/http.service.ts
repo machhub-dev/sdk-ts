@@ -55,13 +55,19 @@ export class HTTPService {
     private applicationID: string;
     private developerKey?: string;
     private runtimeID?: string;
+    private keyOnly: boolean;
 
-    constructor(url: string, prefix: string, applicationID: string, developerKey?: string, runtimeID?: string) {
+    /**
+     * @param keyOnly Send the key alone, never the signed-in token this process
+     * holds. For a server that answers many people at once.
+     */
+    constructor(url: string, prefix: string, applicationID: string, developerKey?: string, runtimeID?: string, keyOnly = false) {
         if (prefix == null) prefix = "";
         this.url = new URL(prefix, url);
         this.applicationID = "domains:" + applicationID
         this.developerKey = developerKey
         this.runtimeID = runtimeID
+        this.keyOnly = keyOnly
     }
 
     /** Storage key of the bearer token this service attaches to requests. */
@@ -74,8 +80,13 @@ export class HTTPService {
         return appUserStorageKey(this.applicationID);
     }
 
+    /** The address of a path on this service, as a client outside the app uses it. */
+    public urlOf(path: string): string {
+        return `${this.url.origin}/${this.url.pathname.replace(/(^\/+|\/+$)/g, "")}/${path}`;
+    }
+
     public get request(): RequestParameters {
-        return new RequestParameters(this.url, this.applicationID, this.developerKey, this.runtimeID);
+        return new RequestParameters(this.url, this.applicationID, this.developerKey, this.runtimeID, undefined, this.keyOnly);
     }
 }
 
@@ -88,14 +99,14 @@ class RequestParameters {
     public init?: RequestInit;
     public headers?: Record<string, string>;
 
-    constructor(base: URL, applicationID: string, developerKey?: string, runtimeID?: string, query?: Record<string, string>) {
+    constructor(base: URL, applicationID: string, developerKey?: string, runtimeID?: string, query?: Record<string, string>, keyOnly = false) {
         this.base = base;
         this.applicationID = applicationID;
         this.developerKey = developerKey;
         this.runtimeID = runtimeID;
         this.query = query;
         this.withDomain(); // Ensure withDomain() is called by default
-        this.withAccessToken(); // Ensure withAccessToken() is called by default
+        if (!keyOnly) this.withAccessToken(); // Ensure withAccessToken() is called by default
         this.withDeveloperKey(); // Ensure withDeveloperKey() is called by default
         this.withRuntimeID(); // Ensure withRuntimeID() is called by default
         this.withClient(); // Identify SDK name and version

@@ -228,6 +228,68 @@ chat.close();
 ```
 
 It needs a hosted app, an approved agent, and an operator holding "App assistant". A kiosk login (a group marked shared login) may ask but never confirm. `history()` returns this chat's turns.
+
+### Tools your server answers (MACHHUB 2)
+
+A server-rendered app can answer tools with its own code. List each one in `machhub.app.json`:
+
+```json
+{ "agent": { "name": "Stores", "tools": { "routes": [{
+  "name": "stock_level", "title": "Stock level", "description": "Stock on hand for a SKU.", "effect": "read",
+  "params": { "type": "object", "additionalProperties": false, "required": ["sku"],
+    "properties": { "sku": { "type": "string" } } },
+  "permission": { "feature": "collections", "action": "read" }
+}] } } }
+```
+
+Then answer it at `POST /_machhub/tools/<name>`:
+
+```typescript
+// SvelteKit: src/routes/_machhub/tools/stock_level/+server.ts
+import { defineTool, ToolError } from '@machhub-dev/sdk-ts/server';
+
+export const POST = defineTool('stock_level', async ({ args, user, sdk }) => {
+  const rows = await sdk.collection('stock').filter('sku', '=', args.sku).getAll();
+  if (!rows.length) throw new ToolError('No such SKU');   // the person sees this text
+  return rows[0];
+});
+```
+
+- Next.js: `app/%5Fmachhub/tools/stock_level/route.ts` (Next ignores folders that start with `_`).
+- Nuxt: call the tool with `toWebRequest(event)`.
+- Express: `app.post('/_machhub/tools/stock_level', defineNodeTool('stock_level', handler))`, before `express.json()`.
+
+`defineTool` runs your code only for a call MACHHUB signed for this tool, once. `sdk` reads as the person who asked and cannot change data. Use it rather than a client signed in as the app, which would show everyone what the app can see. Tools here only read; a tool that changes something is a Process. An admin approves each tool before anyone can call it.
+
+### People's own AI clients (MACHHUB 2)
+
+An app can be opened to its people's own AI clients, such as Claude Code, over MCP. `sdk.aiClients` lets them do everything inside the app: read the address, make a key, and approve what their client asks to change. They never open MACHHUB.
+
+```typescript
+const { enabled, changes, url } = await sdk.aiClients.info();   // url: <this app>/machhub/mcp
+
+const { token, key } = await sdk.aiClients.createKey({ name: 'My laptop', days: 90, changes: true });
+// Show `token` now: it cannot be read again. The client sends it as X-Machhub-Api-Key.
+await sdk.aiClients.keys();
+await sdk.aiClients.removeKey(key.id);
+
+const waiting = await sdk.aiClients.changes();
+const one = await sdk.aiClients.change(id);      // .asks, .status, .canApprove
+await sdk.aiClients.approve(id);                  // runs once, as the person
+await sdk.aiClients.decline(id);
+```
+
+Name the app's approval page in `machhub.app.json`. A change's link then opens it as `/ai-changes?change=<id>`:
+
+```json
+{ "agent": { "name": "Stores", "mcp": { "approve_path": "/ai-changes" } } }
+```
+
+- An admin opens the app to AI clients on its assistant card; `enabled` says whether it is.
+- The person signs in to the app as a MACHHUB user holding "App assistant"; approving needs it at read-write. Users of a collection cannot use this.
+- A key opens this app only. Each person holds at most 10 per app.
+- Call `approve` only from the person's own click, after showing `asks`.
+
 ### Closing
 
 A Node script or test calls `sdk.Close()` when done, or the MQTT connection keeps the process running.

@@ -10,6 +10,7 @@ import { Processes } from "./classes/processes.js";
 import { Logger, type ProcessLogSink } from "./classes/logger.js";
 import { Workspace } from "./classes/workspace.js";
 import { Knowledge } from "./classes/knowledge.js";
+import { AIClients } from "./classes/ai-clients.js";
 import { Alarms } from "./classes/alarms.js";
 import { Chat } from "./classes/chat.js";
 import type { ChatOptions } from "./types/chat.models.js";
@@ -113,6 +114,7 @@ export class SDK {
   private _processes: Processes | null = null;
   private _workspace: Workspace | null = null;
   private _knowledge: Knowledge | null = null;
+  private _aiClients: AIClients | null = null;
   private _alarms: Alarms | null = null;
   private _server: Server | null = null;
   // Constructed eagerly, unlike the services above: `log` needs no HTTP or MQTT
@@ -192,6 +194,7 @@ export class SDK {
       this._processes = new Processes(this.http["httpService"]);
       this._workspace = new Workspace(this.http["httpService"]);
       this._knowledge = new Knowledge(this.http["httpService"]);
+      this._aiClients = new AIClients(this.http["httpService"]);
       this._alarms = new Alarms(this.http["httpService"]);
       this._server = new Server(this.http["httpService"]);
     } catch (error: any) {
@@ -263,6 +266,17 @@ export class SDK {
       throw new Error("SDK is not initialized. Call `Initialize` before accessing `knowledge`.");
     }
     return this._knowledge;
+  }
+
+  /**
+   * The signed-in person's own AI clients for this hosted app (MACHHUB 2):
+   * the address, their keys, and the changes that wait for their approval.
+   */
+  public get aiClients(): AIClients {
+    if (!this._aiClients) {
+      throw new Error("SDK is not initialized. Call `Initialize` before accessing `aiClients`.");
+    }
+    return this._aiClients;
   }
 
   /**
