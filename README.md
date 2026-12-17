@@ -261,6 +261,21 @@ export const POST = defineTool('stock_level', async ({ args, user, sdk }) => {
 
 `defineTool` runs your code only for a call MACHHUB signed for this tool, once. `sdk` reads as the person who asked and cannot change data. Use it rather than a client signed in as the app, which would show everyone what the app can see. Tools here only read; a tool that changes something is a Process. An admin approves each tool before anyone can call it.
 
+### Explorer (MACHHUB 2)
+
+`sdk.explorer` reads the Explorer as one document and applies folders and items to it, by path and name. It needs a signed-in user with the Collections feature and acts as that user.
+
+```typescript
+const doc = await sdk.explorer.get();                       // { folders, items }
+const plan = await sdk.explorer.validate(next);             // what applying would do; changes nothing
+const done = await sdk.explorer.apply({
+  folders: ['Line 1', 'Line 1/Ovens'],
+  items: [{ folder: 'Line 1/Ovens', type: 'workflow', name: 'Oven check', definition: 'name: Oven check\n...' }],
+});                                                         // done.actions: create, move, save, unchanged, skip
+```
+
+Workflows, Artifacts and Reports are made from their content (a workflow as an unpublished draft). Collections, processes and screens are only placed. Nothing is deleted and access is not changed.
+
 ### People's own AI clients (MACHHUB 2)
 
 An app can be opened to its people's own AI clients, such as Claude Code, over MCP. `sdk.aiClients` lets them do everything inside the app: read the address, make a key, and approve what their client asks to change. They never open MACHHUB.

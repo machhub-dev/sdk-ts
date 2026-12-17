@@ -18,6 +18,8 @@ export { Workspace } from "./classes/workspace.js";
 export { Knowledge } from "./classes/knowledge.js";
 export type { AccessLevel, Item, Folder, WorkspaceTree, ItemsQuery, CollectionView, CreateViewInput, UpdateViewInput, CreateFolderInput, UpdateFolderInput, FolderRecord, ItemRecord, Deleted, VersionSummary, Version, RecordHistoryQuery, RecordHistoryEntry, RecordHistoryPage, KnowledgeFilter, KnowledgeSearchOptions, KnowledgeHit, KnowledgeResults } from "./types/workspace.models.js";
 export { AIClients } from "./classes/ai-clients.js";
+export { Explorer } from "./classes/explorer.js";
+export type { ExplorerDocument, ExplorerItem, ExplorerItemType, ExplorerAction, ExplorerActionKind, ExplorerResult } from "./types/explorer.models.js";
 export type { AIClientsInfo, AIClientKey, CreateAIClientKeyInput, AIClientChange, AIClientChangeStatus } from "./types/ai-clients.models.js";
 export { Alarms } from "./classes/alarms.js";
 export type { AlarmPriority, AlarmStateName, AlarmEventType, AlarmRule, AlarmState, AlarmLive, AlarmLiveSnapshot, AlarmOccurrence, AlarmEvent, AlarmPage, AlarmHistoryQuery, AlarmActionResult, AlarmSubscribeOptions } from "./types/alarm.models.js";

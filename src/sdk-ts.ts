@@ -11,6 +11,7 @@ import { Logger, type ProcessLogSink } from "./classes/logger.js";
 import { Workspace } from "./classes/workspace.js";
 import { Knowledge } from "./classes/knowledge.js";
 import { AIClients } from "./classes/ai-clients.js";
+import { Explorer } from "./classes/explorer.js";
 import { Alarms } from "./classes/alarms.js";
 import { Chat } from "./classes/chat.js";
 import type { ChatOptions } from "./types/chat.models.js";
@@ -115,6 +116,7 @@ export class SDK {
   private _workspace: Workspace | null = null;
   private _knowledge: Knowledge | null = null;
   private _aiClients: AIClients | null = null;
+  private _explorer: Explorer | null = null;
   private _alarms: Alarms | null = null;
   private _server: Server | null = null;
   // Constructed eagerly, unlike the services above: `log` needs no HTTP or MQTT
@@ -195,6 +197,7 @@ export class SDK {
       this._workspace = new Workspace(this.http["httpService"]);
       this._knowledge = new Knowledge(this.http["httpService"]);
       this._aiClients = new AIClients(this.http["httpService"]);
+      this._explorer = new Explorer(this.http["httpService"]);
       this._alarms = new Alarms(this.http["httpService"]);
       this._server = new Server(this.http["httpService"]);
     } catch (error: any) {
@@ -266,6 +269,17 @@ export class SDK {
       throw new Error("SDK is not initialized. Call `Initialize` before accessing `knowledge`.");
     }
     return this._knowledge;
+  }
+
+  /**
+   * The Explorer as one document (MACHHUB 2): read it, preview a change and
+   * apply folders and items. Needs a signed-in user with the Collections feature.
+   */
+  public get explorer(): Explorer {
+    if (!this._explorer) {
+      throw new Error("SDK is not initialized. Call `Initialize` before accessing `explorer`.");
+    }
+    return this._explorer;
   }
 
   /**
