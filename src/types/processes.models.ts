@@ -30,12 +30,20 @@ export interface ProcessInput {
   config: InputConfig;
 }
 
-export type OutputType = "sql" | "tag_write";
+export type OutputType = "sql" | "tag_write" | "notification";
 
 export interface OutputConfig {
   query?: string;
   tag?: string;
   field?: string;
+  optional?: boolean;
+  channel_id?: string;
+  recipients?: string[];
+  subject?: string;
+  body?: string;
+  format?: "text" | "markdown" | "html" | "json";
+  priority?: string;
+  async?: boolean;
 }
 
 export interface ProcessOutput {

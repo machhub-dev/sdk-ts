@@ -23,6 +23,8 @@ export type { ExplorerDocument, ExplorerItem, ExplorerItemType, ExplorerAction, 
 export type { AIClientsInfo, AIClientKey, CreateAIClientKeyInput, AIClientChange, AIClientChangeStatus } from "./types/ai-clients.models.js";
 export { Alarms } from "./classes/alarms.js";
 export type { AlarmPriority, AlarmStateName, AlarmEventType, AlarmRule, AlarmState, AlarmLive, AlarmLiveSnapshot, AlarmOccurrence, AlarmEvent, AlarmPage, AlarmHistoryQuery, AlarmActionResult, AlarmSubscribeOptions } from "./types/alarm.models.js";
+export { Notifications } from "./classes/notifications.js";
+export type { NotificationFormat, NotificationPriority, NotificationDeliveryStatus, NotificationChannelType, NotificationChannel, NotificationRecipient, NotificationTemplateVariant, NotificationTemplate, NotificationAttempt, NotificationDelivery, NotificationDeliveryQuery, NotificationDeliveryPage, SendNotificationRequest, SendNotificationDelivery, SendNotificationResult } from "./types/notifications.models.js";
 export { Chat, ChatMessages } from "./classes/chat.js";
 export type { ChatAnswer, ChatAskOptions, ChatOptions, ChatCitation, ChatClientTool, ChatConfirmRequest, ChatError, ChatEvents, ChatTurn } from "./types/chat.models.js";
 export { Server, type ServerInfo } from "./classes/server.js";

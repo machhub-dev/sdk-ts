@@ -13,6 +13,7 @@ import { Knowledge } from "./classes/knowledge.js";
 import { AIClients } from "./classes/ai-clients.js";
 import { Explorer } from "./classes/explorer.js";
 import { Alarms } from "./classes/alarms.js";
+import { Notifications } from "./classes/notifications.js";
 import { Chat } from "./classes/chat.js";
 import type { ChatOptions } from "./types/chat.models.js";
 import { Server } from "./classes/server.js";
@@ -118,6 +119,7 @@ export class SDK {
   private _aiClients: AIClients | null = null;
   private _explorer: Explorer | null = null;
   private _alarms: Alarms | null = null;
+  private _notifications: Notifications | null = null;
   private _server: Server | null = null;
   // Constructed eagerly, unlike the services above: `log` needs no HTTP or MQTT
   // client, so it must work before (and without) Initialize.
@@ -199,6 +201,7 @@ export class SDK {
       this._aiClients = new AIClients(this.http["httpService"]);
       this._explorer = new Explorer(this.http["httpService"]);
       this._alarms = new Alarms(this.http["httpService"]);
+      this._notifications = new Notifications(this.http["httpService"]);
       this._server = new Server(this.http["httpService"]);
     } catch (error: any) {
       console.error("Failed to initialize:", error);
@@ -302,6 +305,18 @@ export class SDK {
       throw new Error("SDK is not initialized. Call `Initialize` before accessing `alarms`.");
     }
     return this._alarms;
+  }
+
+  /**
+   * The Workspace's notifications: send through any configured channel
+   * (email, msgraph, telegram, whatsapp, teams, slack, webhook, onboard_display)
+   * and read channels, recipients, templates and delivery history.
+   */
+  public get notifications(): Notifications {
+    if (!this._notifications) {
+      throw new Error("SDK is not initialized. Call `Initialize` before accessing `notifications`.");
+    }
+    return this._notifications;
   }
 
   /**
