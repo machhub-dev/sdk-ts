@@ -11,6 +11,10 @@ MACHHUB is an industrial IoT platform for building real-time data-driven applica
 - **Tags** — Publish and subscribe to real-time machine/sensor data over MQTT
 - **Historian** — Retrieve historical tag data and run time-series queries
 - **Processes** — Execute named processes defined on the MACHHUB platform
+- **Data Bridges** — Read an external SQL database through MACHHUB's stored connection
+- **MACHHUB 2** — Workspace folders and items, Knowledge search, alarms, an app's AI chat and tools, the Explorer, and app users
+
+Python has its own SDK with the same areas: `machhub-sdk`.
 
 The SDK supports both browser and Node.js environments and can be initialized with an explicit config or automatically when used alongside the MACHHUB VS Code Extension.
 
@@ -92,13 +96,21 @@ Query and manage data collections with a fluent builder API.
 
 ```typescript
 const results = await sdk.collection('my-collection')
-  .filter('status', 'eq', 'active')
-  .sort('created_at', 'desc')
+  .filter('status', '=', 'active')
+  .sort('created_dt', 'desc')
   .limit(20)
   .offset(0)
   .expand('related_field')
   .getAll();
+
+const orders = sdk.collection('orders');
+const made = await orders.create({ sku: 'A-1', qty: 5 });
+await orders.update(made.id, { qty: 6 });   // only the changed fields
+const open = await sdk.collection('orders').filter('status', '=', 'open').count();
+await orders.delete(made.id);
 ```
+
+MACHHUB 2 adds saved views (`views`, `view`, `createView`, `updateView`, `deleteView`) and a record's earlier values (`history(recordId)`, for a collection that keeps them).
 
 ### Tag
 
@@ -157,9 +169,18 @@ await sdk.historian.subscribeLiveData('my/topic', (data) => {
   console.log(data);
 });
 
-// Raw SurrealQL query
-const result = await sdk.historian.query('SELECT * FROM tag WHERE topic = "my/topic"');
+// One CSV of several tags, in 5-minute averages
+const csv = await sdk.historian.getHistoricalDataAsCSV(
+  ['my/topic', 'my/other'],
+  new Date('2024-01-01T00:00:00Z'),
+  new Date('2024-01-02T00:00:00Z'),
+  'Asia/Kuala_Lumpur', '5_minute', 'mean'
+);
 ```
+
+With a range, `getHistoricalData` answers the window that ends now and ignores the start time.
+
+`historian.query(text)` sends a raw query to whichever database holds the history, in its own language. It needs the `raw_query` feature, and breaks when that database is changed. Prefer the calls above.
 
 ### Processes
 
@@ -170,7 +191,33 @@ Execute named processes defined on the MACHHUB platform.
 const result = await sdk.processes.execute('my-process', { key: 'value' });
 
 // Execute without input
-const result = await sdk.processes.execute('my-process');
+await sdk.processes.execute('my-process');
+
+await sdk.processes.getProcesses();
+await sdk.processes.changeTriggers('processes:abc', [{ type: 'cron', config: { cron_expression: '0 * * * *' } }]);
+```
+
+Inside a MACHHUB Process `sdk` is ready to use, with two more areas:
+
+```typescript
+sdk.log.info('reconciled', rows.length, 'rows');   // this Process's own log
+const key = sdk.env.require('ERP_API_KEY');        // a variable set under Processes > Environment
+const url = sdk.env.get('ERP_URL', 'http://localhost:8080');
+```
+
+### Data Bridges
+
+```typescript
+const rows = await sdk.bridge('databridges:erp').rows('SELECT sku, qty FROM stock WHERE qty < ?', [10]);
+```
+
+Reads only. `query` also answers the columns and whether the rows were cut short; `one` answers the first row or `null`.
+
+### Server
+
+```typescript
+const { version } = await sdk.server.info();
+const can = await sdk.server.has('some-capability');   // false on a server without the list
 ```
 
 ### Workspace (MACHHUB 2)
@@ -183,7 +230,14 @@ const tables = await sdk.workspace.items({ type: 'collection', query: 'order', l
 const item = await sdk.workspace.item('items:abc');
 
 const views = await sdk.collection('orders').views();    // Table, Form and Gallery views
+
+const folder = await sdk.workspace.createFolder({ name: 'Line 1' });   // parent: the root when left out
+await sdk.workspace.renameFolder(folder.id, 'Line one');
+await sdk.workspace.moveItem('items:abc', folder.id);
+await sdk.workspace.versions('items:abc');               // version(id, n) answers one with its content
 ```
+
+`updateFolder`, `moveFolder` and `deleteFolder` change folders too.
 
 ### Knowledge (MACHHUB 2)
 
