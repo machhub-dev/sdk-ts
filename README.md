@@ -12,7 +12,7 @@ MACHHUB is an industrial IoT platform for building real-time data-driven applica
 - **Historian** — Retrieve historical tag data and run time-series queries
 - **Processes** — Execute named processes defined on the MACHHUB platform
 - **Data Bridges** — Read an external SQL database through MACHHUB's stored connection
-- **MACHHUB 2** — Workspace folders and items, Knowledge search, alarms, an app's AI chat and tools, the Explorer, and app users
+- **MACHHUB 2** — Workspace folders and items, Knowledge search, alarms, notifications, an app's AI chat and tools, the Explorer, and app users
 
 Python has its own SDK with the same areas: `machhub-sdk`.
 
@@ -23,6 +23,8 @@ The SDK supports both browser and Node.js environments and can be initialized wi
 ```bash
 npm install @machhub-dev/sdk-ts
 ```
+
+For MACHHUB 2, install the beta: `npm install @machhub-dev/sdk-ts@next`. The parts marked "MACHHUB 2" below are only in that version.
 
 ## Quick Start
 
@@ -261,6 +263,29 @@ await sdk.alarms.ack(['alarm_rules:pump_101_trip'], 'Checked on site');
 await sdk.alarms.shelve('alarm_rules:tank_2_low', 60, 'Sensor replacement');
 const { items } = await sdk.alarms.occurrences({ openOnly: true, priorities: ['high', 'critical'] });
 ```
+
+### Notifications (MACHHUB 2)
+
+Send through the Workspace's notification channels: email, Microsoft 365, Telegram, WhatsApp, Teams, Slack, a webhook or the onboard display. Channels and rules are set up in MACHHUB. Reading needs the notifications feature; sending needs it at read-write.
+
+```typescript
+const result = await sdk.notifications.send({
+  channel: 'Plant email',                       // name or record ID
+  recipients: ['notification_recipients:shift_lead', 'ops@example.com'],
+  subject: 'Line 3 stopped',
+  body: 'Oven 2 is over temperature.',
+  priority: 'high',
+});
+result.status;                                  // 'sent', 'partial', 'failed' or 'queued'
+
+await sdk.notifications.channels();
+await sdk.notifications.recipients();
+const { items, total } = await sdk.notifications.deliveries({ statuses: ['failed'], limit: 20 });
+```
+
+- A failed delivery does not throw: check `status`, and `deliveries` for each error. An unknown channel, no usable recipient or a rate limit does.
+- `async: true` queues the message and retries it for you.
+- Teams, Slack, webhook and onboard display channels need no `recipients`.
 
 ### Chat (MACHHUB 2)
 
