@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.0.0-beta.0
+
+For MACHHUB 2. Published under the npm tag `next`; `latest` stays on 1.x.
 
 ### Changed (breaking, Node.js only)
 
@@ -26,10 +28,6 @@
 - `sdk.auth.logout` removes the token when the application id is in the bracketed form.
 - `defineTool` stops reading a request at 1 MiB.
 - An error in a tag callback is logged and no longer stops later messages.
-
-## 2.0.0-beta.0
-
-For MACHHUB 2. Published under the npm tag `next`; `latest` stays on 1.x.
 
 ### Added
 
