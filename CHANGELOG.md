@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed (breaking, Node.js only)
+
+- Each `SDK` instance keeps its own sign-in. Before, all instances with the same application id in one Node.js process shared it. Code that signs in on one instance and makes requests on another must use the same instance. Browser apps are unchanged.
+- The SDK no longer uses a `localStorage` that exists in Node.js itself (a recent Node.js version or a polyfill without a `window`). The sign-in is kept in memory there.
+- `Initialize` with an `httpUrl` on another server signs the instance out, in Node.js.
+
+### Security
+
+- In Node.js, one person's sign-in token could be sent with another person's requests.
+
 ## 2.0.0-beta.0
 
 For MACHHUB 2. Published under the npm tag `next`; `latest` stays on 1.x.

@@ -1,9 +1,5 @@
 import { unescapeRecordIDPart } from "../types/recordID.models.js";
 import { CLIENT_HEADER_NAME, CLIENT_HEADER_VALUE } from "../version.js";
-// User tokens kept in memory where localStorage does not exist (Node.js).
-// Auth writes here, withAccessToken reads here.
-export const memoryTokens: Map<string, string> = new Map();
-
 // Where the signed-in identity's bearer token is kept. `applicationID` is the
 // bare id or the "domains:" form.
 export function tokenStorageKey(applicationID: string): string {
@@ -17,21 +13,41 @@ export function appUserStorageKey(applicationID: string): string {
     return `${tokenStorageKey(applicationID)}-app-user`;
 }
 
-// Token and session storage: localStorage in a browser, memoryTokens elsewhere.
-export const tokenStorage = {
-    get(key: string): string | null {
-        if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') return localStorage.getItem(key);
-        return memoryTokens.get(key) ?? null;
-    },
-    set(key: string, value: string): void {
-        if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') { localStorage.setItem(key, value); return; }
-        memoryTokens.set(key, value);
-    },
-    remove(key: string): void {
-        if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') { localStorage.removeItem(key); return; }
-        memoryTokens.delete(key);
-    },
-};
+// The page's localStorage, or null outside a browser. Newer Node.js versions have
+// a localStorage too, but there it is one store for the whole process, so on a
+// server it would mix up the people being served.
+function pageStorage(): Storage | null {
+    const isNode = typeof process !== 'undefined' && !!process.versions?.node;
+    if (isNode && typeof window === 'undefined') return null;
+    if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return null;
+    return localStorage;
+}
+
+/**
+ * Where one SDK instance keeps its signed-in identity: localStorage in a
+ * browser, its own memory elsewhere. The memory is never shared between
+ * instances, so a server can hold one SDK per signed-in person.
+ */
+export class TokenStore {
+    private memory: Map<string, string> = new Map();
+
+    public get(key: string): string | null {
+        const page = pageStorage();
+        return page ? page.getItem(key) : this.memory.get(key) ?? null;
+    }
+
+    public set(key: string, value: string): void {
+        const page = pageStorage();
+        if (page) page.setItem(key, value);
+        else this.memory.set(key, value);
+    }
+
+    public remove(key: string): void {
+        const page = pageStorage();
+        if (page) page.removeItem(key);
+        else this.memory.delete(key);
+    }
+}
 
 export class HTTPException extends Error {
     public status: number
@@ -56,18 +72,22 @@ export class HTTPService {
     private developerKey?: string;
     private runtimeID?: string;
     private keyOnly: boolean;
+    /** The signed-in identity of this service. Auth and CollectionAuth write it. */
+    public readonly tokens: TokenStore;
 
     /**
-     * @param keyOnly Send the key alone, never the signed-in token this process
-     * holds. For a server that answers many people at once.
+     * @param keyOnly Send the key alone, never a signed-in token. For a server
+     * that answers many people at once.
+     * @param tokens Pass the store of an earlier service to keep its sign-in.
      */
-    constructor(url: string, prefix: string, applicationID: string, developerKey?: string, runtimeID?: string, keyOnly = false) {
+    constructor(url: string, prefix: string, applicationID: string, developerKey?: string, runtimeID?: string, keyOnly = false, tokens: TokenStore = new TokenStore()) {
         if (prefix == null) prefix = "";
         this.url = new URL(prefix, url);
         this.applicationID = "domains:" + applicationID
         this.developerKey = developerKey
         this.runtimeID = runtimeID
         this.keyOnly = keyOnly
+        this.tokens = tokens
     }
 
     /** Storage key of the bearer token this service attaches to requests. */
@@ -86,7 +106,7 @@ export class HTTPService {
     }
 
     public get request(): RequestParameters {
-        return new RequestParameters(this.url, this.applicationID, this.developerKey, this.runtimeID, undefined, this.keyOnly);
+        return new RequestParameters(this.url, this.applicationID, this.developerKey, this.runtimeID, undefined, this.keyOnly ? undefined : this.tokens);
     }
 }
 
@@ -95,18 +115,20 @@ class RequestParameters {
     private applicationID: string;
     private developerKey?: string;
     private runtimeID?: string;
+    private tokens?: TokenStore;
     public query?: Record<string, string>;
     public init?: RequestInit;
     public headers?: Record<string, string>;
 
-    constructor(base: URL, applicationID: string, developerKey?: string, runtimeID?: string, query?: Record<string, string>, keyOnly = false) {
+    constructor(base: URL, applicationID: string, developerKey?: string, runtimeID?: string, query?: Record<string, string>, tokens?: TokenStore) {
         this.base = base;
         this.applicationID = applicationID;
         this.developerKey = developerKey;
         this.runtimeID = runtimeID;
         this.query = query;
+        this.tokens = tokens;
         this.withDomain(); // Ensure withDomain() is called by default
-        if (!keyOnly) this.withAccessToken(); // Ensure withAccessToken() is called by default
+        this.withAccessToken(); // Ensure withAccessToken() is called by default
         this.withDeveloperKey(); // Ensure withDeveloperKey() is called by default
         this.withRuntimeID(); // Ensure withRuntimeID() is called by default
         this.withClient(); // Identify SDK name and version
@@ -202,9 +224,7 @@ class RequestParameters {
     }
 
     public withAccessToken(): RequestParameters {
-        const storageKey = tokenStorageKey(this.applicationID);
-        const hasStorage = typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function';
-        const tkn = hasStorage ? localStorage.getItem(storageKey) : memoryTokens.get(storageKey);
+        const tkn = this.tokens?.get(tokenStorageKey(this.applicationID));
         if (tkn) this.setHeader("Authorization", `Bearer ${tkn}`);
         return this;
     }

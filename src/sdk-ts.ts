@@ -1,4 +1,4 @@
-import { HTTPService } from "./services/http.service.js";
+import { HTTPService, TokenStore } from "./services/http.service.js";
 import { MQTTService } from "./services/mqtt.service.js";
 import { Collection } from "./classes/collection.js";
 import { Bridge } from "./classes/bridge.js";
@@ -30,8 +30,8 @@ class HTTPClient {
    * @param applicationID The ID for your application (required)
    * @param httpUrl The base URL for HTTP connection (default = http://localhost:6188)
    */
-  constructor(applicationID: string, httpUrl: string, developerKey?: string, runtimeID?: string) {
-    this.httpService = new HTTPService(httpUrl, MACHHUB_SDK_PATH, applicationID, developerKey, runtimeID);
+  constructor(applicationID: string, httpUrl: string, developerKey?: string, runtimeID?: string, tokens?: TokenStore) {
+    this.httpService = new HTTPService(httpUrl, MACHHUB_SDK_PATH, applicationID, developerKey, runtimeID, false, tokens);
   }
 
   /**
@@ -128,6 +128,10 @@ export class SDK {
   // reading it must not depend on a client being initialized.
   private _env: Env = new Env();
   private applicationID: string = "";
+  // This instance's signed-in identity, and the server it belongs to. Kept here
+  // so that a second Initialize on the same server stays signed in.
+  private tokens: TokenStore = new TokenStore();
+  private tokensOrigin: string = "";
 
   /**
    * Extracts the application ID from a runtime ID.
@@ -189,7 +193,12 @@ export class SDK {
 
       console.log("SDK Config:", { application_id: this.applicationID, httpUrl, mqttUrl, developer_key: config.developer_key?.split('').map((_, i) => i < config!.developer_key!.length - 4 ? '*' : config!.developer_key![i]).join('') });
 
-      this.http = new HTTPClient(this.applicationID, httpUrl, config.developer_key, envCfg.runtimeID);
+      const origin = new URL(httpUrl).origin;
+      if (origin !== this.tokensOrigin) {
+        this.tokens = new TokenStore(); // never send one server's token to another
+        this.tokensOrigin = origin;
+      }
+      this.http = new HTTPClient(this.applicationID, httpUrl, config.developer_key, envCfg.runtimeID, this.tokens);
       this.mqtt = await MQTTClient.getInstance(this.applicationID, mqttUrl, config.developer_key);
 
       this._historian = new Historian(this.http["httpService"], this.mqtt["mqttService"]);

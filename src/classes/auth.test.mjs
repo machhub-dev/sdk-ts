@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { Auth } from '../../dist/classes/auth.js';
+import { TokenStore } from '../../dist/services/http.service.js';
 
 // fakeHttpService answers each POST with the next scripted body. It records the
 // token each /auth/jwt/validate call carries, which is how the test reads back
@@ -30,6 +31,7 @@ function fakeHttpService(responses, sent) {
 		}
 	};
 	return {
+		tokens: new TokenStore(),
 		get request() {
 			return { ...params };
 		}

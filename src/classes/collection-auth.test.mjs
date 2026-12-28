@@ -13,14 +13,14 @@ import test from 'node:test';
 import { Auth } from '../../dist/classes/auth.js';
 import { Collection } from '../../dist/classes/collection.js';
 import { CollectionAuthError } from '../../dist/classes/collection-auth.js';
-import { HTTPService, memoryTokens } from '../../dist/services/http.service.js';
+import { HTTPService } from '../../dist/services/http.service.js';
 
 const future = () => Math.floor(Date.now() / 1000) + 3600;
 const record = { id: 'customers:abc', email: 'ana@example.com' };
 
 // setup stubs fetch with scripted answers ({status, body}) and returns the
-// collection's auth object plus the calls fetch saw. Each test uses its own
-// application id, so stored tokens never leak between tests.
+// collection's auth object plus the calls fetch saw. The token
+// lives in the test's own HTTPService, so it never leaks between tests.
 function setup(t, appID, answers) {
 	const calls = [];
 	const realFetch = globalThis.fetch;
@@ -45,7 +45,7 @@ function setup(t, appID, answers) {
 
 test('signIn posts email and password and later requests carry the token', async (t) => {
 	const expires = future();
-	const { auth, collection, calls, tokenKey } = setup(t, 'ca-sign-in', [
+	const { http, auth, collection, calls, tokenKey } = setup(t, 'ca-sign-in', [
 		{ body: { token: 'app-token', expires, record } },
 		{ body: record }
 	]);
@@ -59,13 +59,13 @@ test('signIn posts email and password and later requests carry the token', async
 	assert.deepEqual(calls[0].body, { email: 'ana@example.com', password: 'pw' });
 	assert.equal(calls[0].authorization, undefined, 'nothing is signed in before the call');
 	assert.equal(calls[1].authorization, 'Bearer app-token', 'the next request must carry the app user token');
-	assert.equal(memoryTokens.get(tokenKey), 'app-token', 'the token sits in the slot login() uses');
-	assert.deepEqual(JSON.parse(memoryTokens.get(`${tokenKey}-app-user`)), { collection: 'customers', record, expires });
+	assert.equal(http.tokens.get(tokenKey), 'app-token', 'the token sits in the slot login() uses');
+	assert.deepEqual(JSON.parse(http.tokens.get(`${tokenKey}-app-user`)), { collection: 'customers', record, expires });
 	assert.deepEqual(auth.current(), { collection: 'customers', record, expires });
 });
 
 test('signUp posts the extra fields beside email and password', async (t) => {
-	const { auth, calls, tokenKey } = setup(t, 'ca-sign-up', [
+	const { http, auth, calls, tokenKey } = setup(t, 'ca-sign-up', [
 		{ status: 201, body: { token: 'new-user', expires: future(), record } }
 	]);
 
@@ -74,11 +74,11 @@ test('signUp posts the extra fields beside email and password', async (t) => {
 	assert.equal(calls[0].method, 'POST');
 	assert.equal(calls[0].path, '/machhub/collections/customers/auth/sign-up');
 	assert.deepEqual(calls[0].body, { name: 'Ana', email: 'ana@example.com', password: 'pw' });
-	assert.equal(memoryTokens.get(tokenKey), 'new-user');
+	assert.equal(http.tokens.get(tokenKey), 'new-user');
 });
 
 test('refresh sends no body, carries the bearer and stores the fresh token', async (t) => {
-	const { auth, calls, tokenKey } = setup(t, 'ca-refresh', [
+	const { http, auth, calls, tokenKey } = setup(t, 'ca-refresh', [
 		{ body: { token: 'first', expires: future(), record } },
 		{ body: { token: 'second', expires: future(), record } }
 	]);
@@ -90,11 +90,11 @@ test('refresh sends no body, carries the bearer and stores the fresh token', asy
 	assert.equal(calls[1].path, '/machhub/collections/customers/auth/refresh');
 	assert.equal(calls[1].body, undefined);
 	assert.equal(calls[1].authorization, 'Bearer first');
-	assert.equal(memoryTokens.get(tokenKey), 'second');
+	assert.equal(http.tokens.get(tokenKey), 'second');
 });
 
 test('signOut clears the token and the stored session without a request', async (t) => {
-	const { auth, calls, tokenKey } = setup(t, 'ca-sign-out', [
+	const { http, auth, calls, tokenKey } = setup(t, 'ca-sign-out', [
 		{ body: { token: 'app-token', expires: future(), record } }
 	]);
 
@@ -102,13 +102,13 @@ test('signOut clears the token and the stored session without a request', async 
 	await auth.signOut();
 
 	assert.equal(calls.length, 1, 'signOut is local only');
-	assert.equal(memoryTokens.has(tokenKey), false);
-	assert.equal(memoryTokens.has(`${tokenKey}-app-user`), false);
+	assert.equal(http.tokens.get(tokenKey), null);
+	assert.equal(http.tokens.get(`${tokenKey}-app-user`), null);
 	assert.equal(auth.current(), null);
 });
 
 test('signOutEverywhere calls the route with the bearer, then clears both keys', async (t) => {
-	const { auth, calls, tokenKey } = setup(t, 'ca-sign-out-everywhere', [
+	const { http, auth, calls, tokenKey } = setup(t, 'ca-sign-out-everywhere', [
 		{ body: { token: 'app-token', expires: future(), record } },
 		{ body: { signed_out: true, success: true } }
 	]);
@@ -120,8 +120,8 @@ test('signOutEverywhere calls the route with the bearer, then clears both keys',
 	assert.equal(calls[1].path, '/machhub/collections/customers/auth/sign-out-everywhere');
 	assert.equal(calls[1].body, undefined);
 	assert.equal(calls[1].authorization, 'Bearer app-token');
-	assert.equal(memoryTokens.has(tokenKey), false);
-	assert.equal(memoryTokens.has(`${tokenKey}-app-user`), false);
+	assert.equal(http.tokens.get(tokenKey), null);
+	assert.equal(http.tokens.get(`${tokenKey}-app-user`), null);
 });
 
 test('changePassword sends old_password and new_password and replaces the stored token', async (t) => {
@@ -165,10 +165,10 @@ test('current is null for another collection and when nobody is signed in', asyn
 });
 
 test('setPassword URL-encodes the record id and leaves the session alone', async (t) => {
-	const { auth, calls, tokenKey } = setup(t, 'ca-set-password', [
+	const { http, auth, calls, tokenKey } = setup(t, 'ca-set-password', [
 		{ body: { id: 'customers:a/b c', password_set: true, success: true } }
 	]);
-	memoryTokens.set(tokenKey, 'manager-token');
+	http.tokens.set(tokenKey, 'manager-token');
 
 	const res = await auth.setPassword('customers:a/b c', 'new-pw');
 
@@ -176,7 +176,7 @@ test('setPassword URL-encodes the record id and leaves the session alone', async
 	assert.equal(calls[0].method, 'PUT');
 	assert.equal(calls[0].path, '/machhub/collections/customers/auth/records/customers%3Aa%2Fb%20c/password');
 	assert.deepEqual(calls[0].body, { password: 'new-pw' });
-	assert.equal(memoryTokens.get(tokenKey), 'manager-token');
+	assert.equal(http.tokens.get(tokenKey), 'manager-token');
 });
 
 test('Auth.logout clears the app-user session too, and login replaces it', async (t) => {
@@ -189,17 +189,17 @@ test('Auth.logout clears the app-user session too, and login replaces it', async
 
 	await auth.signIn('ana@example.com', 'pw');
 	await machhubAuth.logout();
-	assert.equal(memoryTokens.has(tokenKey), false);
-	assert.equal(memoryTokens.has(`${tokenKey}-app-user`), false);
+	assert.equal(http.tokens.get(tokenKey), null);
+	assert.equal(http.tokens.get(`${tokenKey}-app-user`), null);
 
 	await auth.signIn('ana@example.com', 'pw');
 	await machhubAuth.login('admin', 'pw');
-	assert.equal(memoryTokens.get(tokenKey), 'machhub-token');
+	assert.equal(http.tokens.get(tokenKey), 'machhub-token');
 	assert.equal(auth.current(), null, 'a MACHHUB login replaces the app user');
 });
 
 test('a failed call throws with the server error code and status, and stores nothing', async (t) => {
-	const { auth, tokenKey } = setup(t, 'ca-error', [
+	const { http, auth, tokenKey } = setup(t, 'ca-error', [
 		{ status: 401, body: { error: { code: 'invalid_credentials', message: 'wrong email or password' } } }
 	]);
 
@@ -211,5 +211,5 @@ test('a failed call throws with the server error code and status, and stores not
 		assert.doesNotMatch(e.message, /wrong-pw/);
 		return true;
 	});
-	assert.equal(memoryTokens.has(tokenKey), false);
+	assert.equal(http.tokens.get(tokenKey), null);
 });

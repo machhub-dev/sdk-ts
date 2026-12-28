@@ -92,6 +92,23 @@ await users.setPassword('customers:abc', 'a-new-password');
 
 The token is stored where `sdk.auth.login` stores its own and sent on every later request, so an SDK instance holds one signed-in identity: signing in an app user replaces a MACHHUB login, and the reverse. A failed call throws a `CollectionAuthError` with the server's `code` (`invalid_credentials`, `conflict`, `locked`, ...) and HTTP `status`.
 
+#### Sign-in on a Node.js server
+
+In a browser the sign-in is kept in `localStorage`. In Node.js each `SDK` instance keeps its own, in memory: it is not shared with other instances and is gone when the process stops.
+
+A server that signs people in needs one `SDK` per signed-in person. **Do not share one instance between people**: every request on it is sent as the last person who signed in.
+
+```typescript
+const sessions = new Map<string, SDK>(); // your session id -> that person's SDK
+
+const sdk = new SDK();
+await sdk.Initialize(config);
+await sdk.auth.login(username, password);
+sessions.set(sessionId, sdk);
+```
+
+On sign-out, call `sdk.auth.logout()` and remove the entry. Do not call `sdk.Close()` for one person: all instances in a process share one MQTT connection, so it ends live tags for everyone.
+
 ### Collection
 
 Query and manage data collections with a fluent builder API.

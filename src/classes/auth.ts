@@ -1,4 +1,4 @@
-import { HTTPService, memoryTokens, appUserStorageKey } from "../services/http.service.js";
+import { HTTPService, appUserStorageKey } from "../services/http.service.js";
 import { jwtDecode } from "jwt-decode";
 import { Action, ActionResponse, ChangePasswordResponse, Feature, Group, LoginResponse, PermissionResponse, ResetPasswordResponse, SuccessResponse, UpdateUserInput, User, ValidateJWTResponse } from "../types/auth.models.js";
 
@@ -6,10 +6,6 @@ export class Auth {
   private httpService: HTTPService;
   private applicationID: string;
   private readonly AUTH_TOKEN_KEY_PREFIX = "x-machhub-auth-tkn";
-
-  // In-memory fallback for environments without localStorage (e.g. Node.js),
-  // shared with HTTPService so later requests carry the token.
-  private static memoryStore: Map<string, string> = memoryTokens;
 
   constructor(httpService: HTTPService, applicationID: string) {
     this.httpService = httpService;
@@ -22,21 +18,6 @@ export class Auth {
       : this.AUTH_TOKEN_KEY_PREFIX;
   }
 
-  private storageGet(key: string): string | null {
-    if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') return localStorage.getItem(key);
-    return Auth.memoryStore.get(key) ?? null;
-  }
-
-  private storageSet(key: string, value: string): void {
-    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') { localStorage.setItem(key, value); return; }
-    Auth.memoryStore.set(key, value);
-  }
-
-  private storageRemove(key: string): void {
-    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') { localStorage.removeItem(key); return; }
-    Auth.memoryStore.delete(key);
-  }
-
   public async login(username: string, password: string): Promise<LoginResponse | undefined> {
     try {
       const res: LoginResponse = await this.httpService.request.withJSON({
@@ -44,9 +25,9 @@ export class Auth {
         password: password,
       }).post("/auth/login");
 
-      this.storageSet(this.getStorageKey(), res.tkn);
+      this.httpService.tokens.set(this.getStorageKey(), res.tkn);
       // One signed-in identity per SDK: a MACHHUB login replaces an app user's session.
-      this.storageRemove(appUserStorageKey(this.applicationID));
+      this.httpService.tokens.remove(appUserStorageKey(this.applicationID));
       return res;
     }
     catch (e: unknown) {
@@ -59,12 +40,12 @@ export class Auth {
   }
 
   public async logout() {
-    this.storageRemove(this.getStorageKey());
-    this.storageRemove(appUserStorageKey(this.applicationID));
+    this.httpService.tokens.remove(this.getStorageKey());
+    this.httpService.tokens.remove(appUserStorageKey(this.applicationID));
   }
 
   public async getJWTData(): Promise<any> {
-    const token = this.storageGet(this.getStorageKey());
+    const token = this.httpService.tokens.get(this.getStorageKey());
     if (!token) {
       throw new Error("No JWT token found in storage.");
     }
@@ -77,7 +58,7 @@ export class Auth {
   }
 
   public async validateCurrentUser(): Promise<ValidateJWTResponse> {
-    const token = this.storageGet(this.getStorageKey());
+    const token = this.httpService.tokens.get(this.getStorageKey());
     if (!token) {
       throw new Error("No JWT token found in storage.");
     }
@@ -136,7 +117,7 @@ export class Auth {
       // Store it the way login does, or the next request fails with 401. Older
       // servers send no tkn, so the stored token is left alone.
       if (res.tkn) {
-        this.storageSet(this.getStorageKey(), res.tkn);
+        this.httpService.tokens.set(this.getStorageKey(), res.tkn);
       }
       return res;
     }

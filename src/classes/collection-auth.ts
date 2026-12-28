@@ -1,4 +1,4 @@
-import { HTTPException, HTTPService, tokenStorage } from "../services/http.service.js";
+import { HTTPException, HTTPService } from "../services/http.service.js";
 import { AppUserAuthErrorCode, AppUserAuthResponse, AppUserSession } from "../types/auth.models.js";
 import { RecordID, RecordIDToString } from "../types/recordID.models.js";
 
@@ -68,8 +68,8 @@ export class CollectionAuth {
       record: res.record,
       expires: res.expires,
     };
-    tokenStorage.set(this.httpService.tokenStorageKey, res.token);
-    tokenStorage.set(this.httpService.appUserStorageKey, JSON.stringify(session));
+    this.httpService.tokens.set(this.httpService.tokenStorageKey, res.token);
+    this.httpService.tokens.set(this.httpService.appUserStorageKey, JSON.stringify(session));
     return res;
   }
 
@@ -112,8 +112,8 @@ export class CollectionAuth {
 
   /** Signs out here only: drops the stored token and session. The token stays valid elsewhere. */
   async signOut(): Promise<void> {
-    tokenStorage.remove(this.httpService.tokenStorageKey);
-    tokenStorage.remove(this.httpService.appUserStorageKey);
+    this.httpService.tokens.remove(this.httpService.tokenStorageKey);
+    this.httpService.tokens.remove(this.httpService.appUserStorageKey);
   }
 
   /** Ends every session of the signed-in app user, then signs out here. */
@@ -153,8 +153,8 @@ export class CollectionAuth {
    * identity belongs elsewhere (a MACHHUB user, or another collection).
    */
   current<T = Record<string, any>>(): AppUserSession<T> | null {
-    if (!tokenStorage.get(this.httpService.tokenStorageKey)) return null;
-    const raw = tokenStorage.get(this.httpService.appUserStorageKey);
+    if (!this.httpService.tokens.get(this.httpService.tokenStorageKey)) return null;
+    const raw = this.httpService.tokens.get(this.httpService.appUserStorageKey);
     if (!raw) return null;
     let session: AppUserSession<T>;
     try {

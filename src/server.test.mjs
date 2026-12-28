@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { ToolError, defineNodeTool, defineTool } from '../dist/server.js';
-import { memoryTokens } from '../dist/services/http.service.js';
+import { TokenStore } from '../dist/services/http.service.js';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 process.env.MACHHUB_TOOL_PUBLIC_KEY = publicKey.export({ format: 'jwk' }).x;
@@ -101,10 +101,12 @@ test('a server MACHHUB did not start refuses every call', async () => {
 	}
 });
 
-test('sdk reads with the key of the call and never the signed-in token of the process', async () => {
+test('sdk reads with the key of the call and never a signed-in token', async () => {
 	const calls = [];
 	const realFetch = globalThis.fetch;
-	memoryTokens.set('x-machhub-auth-tkn-plant', 'someone-elses-session');
+	// A store that always has somebody signed in: the tool must not even look.
+	const realGet = TokenStore.prototype.get;
+	TokenStore.prototype.get = () => 'someone-elses-session';
 	globalThis.fetch = async (url, init) => {
 		calls.push({ url: String(url), headers: init?.headers ?? {} });
 		return new Response('[]', { headers: { 'content-type': 'application/json' } });
@@ -114,7 +116,7 @@ test('sdk reads with the key of the call and never the signed-in token of the pr
 		assert.equal((await tool(request(token()))).status, 200);
 	} finally {
 		globalThis.fetch = realFetch;
-		memoryTokens.clear();
+		TokenStore.prototype.get = realGet;
 	}
 	assert.equal(calls.length, 1);
 	assert.ok(calls[0].url.startsWith('http://machhub.test:6188/machhub/'), calls[0].url);
