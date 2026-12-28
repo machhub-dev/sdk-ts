@@ -1,4 +1,4 @@
-import { HTTPException, HTTPService } from "../services/http.service.js";
+import { HTTPException, HTTPService, identityOf } from "../services/http.service.js";
 import { AppUserAuthErrorCode, AppUserAuthResponse, AppUserSession } from "../types/auth.models.js";
 import { RecordID, RecordIDToString } from "../types/recordID.models.js";
 
@@ -59,10 +59,17 @@ export class CollectionAuth {
     return `collections/${encodeURIComponent(this.collectionName)}/auth/${route}`;
   }
 
-  private store<T>(res: AppUserAuthResponse<T>): AppUserAuthResponse<T> {
+  private identity(): string {
+    return identityOf(this.httpService.tokens.get(this.httpService.tokenStorageKey));
+  }
+
+  // `caller` is who was signed in when a refresh or password change began: its
+  // answer is not stored once they signed out or someone else signed in.
+  private store<T>(res: AppUserAuthResponse<T>, caller?: string): AppUserAuthResponse<T> {
     if (!res || typeof res.token !== "string" || !res.token) {
       throw new Error("the server sent no token");
     }
+    if (caller !== undefined && caller !== this.identity()) return res;
     const session: AppUserSession<T> = {
       collection: this.collectionName,
       record: res.record,
@@ -105,8 +112,10 @@ export class CollectionAuth {
 
   /** Trades the signed-in app user's token for a fresh one. */
   async refresh<T = Record<string, any>>(): Promise<AppUserAuthResponse<T>> {
+    const caller = this.identity();
     return this.run("refresh", async () => this.store(
-      await this.httpService.request.post<AppUserAuthResponse<T>>(this.path("refresh"))
+      await this.httpService.request.post<AppUserAuthResponse<T>>(this.path("refresh")),
+      caller
     ));
   }
 
@@ -126,10 +135,12 @@ export class CollectionAuth {
 
   /** Changes the signed-in app user's password and stores the fresh token it answers. */
   async changePassword<T = Record<string, any>>(oldPassword: string, newPassword: string): Promise<AppUserAuthResponse<T>> {
+    const caller = this.identity();
     return this.run("changePassword", async () => this.store(
       await this.httpService.request
         .withJSON({ old_password: oldPassword, new_password: newPassword })
-        .post<AppUserAuthResponse<T>>(this.path("change-password"))
+        .post<AppUserAuthResponse<T>>(this.path("change-password")),
+      caller
     ));
   }
 

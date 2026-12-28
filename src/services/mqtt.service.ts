@@ -1,50 +1,76 @@
 import mqtt from 'mqtt';
 import type { TagMessageMeta, TagQuality } from '../types/tag.models.js';
 
+// How long end() waits for values already published to reach the broker.
+const DRAIN_MS = 5000;
+
 interface SubscribedTopic {
     topic: string;
     handler: (message: unknown, topic?: string, meta?: TagMessageMeta) => void;
 }
 
 export class MQTTService {
-    private url!: string;
-    public client!: mqtt.MqttClient;
-    private static instance: MQTTService | undefined;
+    /** The broker and key this service connects with. */
+    public readonly url: string;
+    public readonly developerKey?: string;
+    private _client?: mqtt.MqttClient;
+    private ended = false;
+    private publishing = 0;
+    private drained?: () => void;
     private subscribedTopics: SubscribedTopic[] = [];
     private connectionListeners = new Set<(connected: boolean) => void>();
     private _connected = false;
 
-    constructor(url: string) {
+    /** One per SDK instance. It connects on first use, not here. */
+    constructor(url: string = "ws://localhost:180", developerKey?: string) {
         this.url = url;
+        this.developerKey = developerKey;
     }
 
-    static async getInstance(url: string = "ws://localhost:180", developerKey?: string): Promise<MQTTService> {
-        if (!this.instance || !this.instance.client) {
-            this.instance = new MQTTService(url);
-
-            // Ensure the URL is set correctly
-            this.instance.url = url;
-
-            // Initialize the MQTT client
-            const connectOptions = {
+    public get client(): mqtt.MqttClient {
+        if (!this._client) {
+            if (this.ended) throw new Error("The live-data connection is closed. Call `Initialize` to open it again.");
+            this.client = mqtt.connect(this.url, {
                 protocolVersion: 5 as const,
-                ...(developerKey && {
+                ...(this.developerKey && {
                     username: "mch_developer_key",
-                    password: developerKey,
+                    password: this.developerKey,
                 })
-            };
-            this.instance.client = mqtt.connect(this.instance.url, connectOptions);
-            this.instance.attachMessageListener();
-            // console.log("MQTT Client initialized with URL:", this.instance.url);
+            });
         }
-        return this.instance;
+        return this._client!;
     }
 
-    // Method to reset the instance
-    public static resetInstance(): void {
-        if (this.instance) {
-            this.instance.client.end();
-            this.instance = undefined;
+    public set client(client: mqtt.MqttClient) {
+        this._client = client;
+        this.attachMessageListener(client);
+    }
+
+    /** Ends the connection for good, once what was published has been sent. */
+    public end(): void {
+        this.ended = true;
+        this.subscribedTopics = [];
+        const client = this._client;
+        this._client = undefined;
+        this.setConnected(false);
+        if (!client) return;
+        // Not connected: there is no goodbye to wait for.
+        const finish = () => { client.end(!client.connected); };
+        if (this.publishing === 0) return finish();
+        const timer = setTimeout(finish, DRAIN_MS);
+        this.drained = () => {
+            clearTimeout(timer);
+            finish();
+        };
+    }
+
+    // Asking for the connection's state opens it, or it would never be up.
+    private open(): void {
+        if (this.ended) return;
+        try {
+            void this.client;
+        } catch (error) {
+            console.error("MQTT connection failed:", error);
         }
     }
 
@@ -79,8 +105,8 @@ export class MQTTService {
             this.subscribedTopics = this.subscribedTopics.filter(sub => sub.topic !== topic);
 
             // Unsubscribe from the MQTT topic
-            if (topic && topic !== "") {
-                this.client.unsubscribe(topic, (err?: unknown) => {
+            if (topic && topic !== "" && this._client) {
+                this._client.unsubscribe(topic, (err?: unknown) => {
                     if (err) {
                         console.error(`Failed to unsubscribe from topic ${topic}:`, err);
                     }
@@ -105,13 +131,16 @@ export class MQTTService {
                 : String(message);
             // console.log("Publishing to", topic, "with payload:", payload);
 
-            this.client.publish(topic, payload, {
+            const client = this.client;
+            this.publishing++;
+            client.publish(topic, payload, {
                 qos: 2,
                 retain,
                 properties: {
                     contentType: "json",
                 },
             }, (err?: Error) => {
+                if (--this.publishing === 0) this.drained?.();
                 if (err) {
                     console.error(`Failed to publish message to ${topic}:`, err);
                 }
@@ -125,6 +154,7 @@ export class MQTTService {
 
     /** Whether the broker connection is up now. */
     public get connected(): boolean {
+        this.open();
         return this._connected;
     }
 
@@ -133,6 +163,7 @@ export class MQTTService {
      * Returns a function that removes it.
      */
     public onConnectionChange(listener: (connected: boolean) => void): () => void {
+        this.open();
         this.connectionListeners.add(listener);
         listener(this._connected);
         return () => {
@@ -152,20 +183,25 @@ export class MQTTService {
         }
     }
 
-    private attachMessageListener(): void {
-        this.client.on('connect', () => this.setConnected(true));
-        this.client.on('close', () => this.setConnected(false));
-        this.client.on('offline', () => this.setConnected(false));
+    private attachMessageListener(client: mqtt.MqttClient): void {
+        client.on('connect', () => this.setConnected(true));
+        client.on('close', () => this.setConnected(false));
+        client.on('offline', () => this.setConnected(false));
 
-        this.client.on('error', (error: Error) => {
+        client.on('error', (error: Error) => {
             console.error("MQTT connection error:", error);
         });
 
-        this.client.on('message', (topic: string, message: Buffer, packet?: mqtt.IPublishPacket) => {
+        client.on('message', (topic: string, message: Buffer, packet?: mqtt.IPublishPacket) => {
             for (const subscribedTopic of this.subscribedTopics) {
                 if (this.matchesTopic(subscribedTopic.topic, topic)) {
-                    const parsedMessage = this.parseMessage(message, topic);
-                    subscribedTopic.handler(parsedMessage, topic, messageMeta(packet));
+                    // A throw here would stop every later message, or end a Node process.
+                    try {
+                        const result: unknown = subscribedTopic.handler(this.parseMessage(message, topic), topic, messageMeta(packet));
+                        if (result instanceof Promise) result.catch((error) => console.error(`The callback for ${topic} failed:`, error));
+                    } catch (error) {
+                        console.error(`The callback for ${topic} failed:`, error);
+                    }
                     break;
                 }
             }

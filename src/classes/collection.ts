@@ -1,8 +1,8 @@
-import { HTTPService } from "../services/http.service.js";
+import { HTTPService, pathSegment } from "../services/http.service.js";
 import { CollectionAuth } from "./collection-auth.js";
 import { MQTTService } from "../services/mqtt.service.js";
 import { BasicOperator, Operator } from "../types/operator.models.js";
-import { RecordID, RecordIDToString } from "../types/recordID.models.js";
+import { RecordID, RecordIDToString, unescapeRecordIDPart } from "../types/recordID.models.js";
 import { CollectionView, CreateViewInput, Deleted, RecordHistoryPage, RecordHistoryQuery, UpdateViewInput } from "../types/workspace.models.js";
 
 export class CollectionError extends Error {
@@ -144,14 +144,18 @@ export class Collection {
     return await this.httpService.request.get<T>(path, params);
   }
 
-  private applyOptions(options?: Record<string, any>) {
-    if (!options) return;
-
-    for (const [key, value] of Object.entries(options)) {
-      if (value !== undefined && value !== null) {
-        this.queryParams[key] = value;
-      }
+  // The id as "table:id", refused unless it names a record of this collection.
+  // MACHHUB's tables are "<workspace>.<collection>", such as plant.orders.
+  private ownRecordID(id: string | RecordID): string {
+    const resolved = typeof id === "string" ? id : RecordIDToString(id);
+    if (!resolved) {
+      throw new Error("ID must be provided");
     }
+    const table = unescapeRecordIDPart(resolved.slice(0, Math.max(resolved.indexOf(":"), 0)).replace(/^\((.*)\)$/, "$1"));
+    if (table !== this.collectionName && !table.endsWith(`.${this.collectionName}`)) {
+      throw new Error(`'${resolved}' is not a record of this collection`);
+    }
+    return resolved;
   }
 
   /**
@@ -225,14 +229,13 @@ export class Collection {
 
   async getAll(options?: { expand?: string | string[], fields?: string | string[] }): Promise<any[]> {
     try {
-      this.applyOptions(options)
       if (options?.expand) {
         this.queryParams.expand = Array.isArray(options.expand) ? options.expand.join(",") : options.expand
       }
       if (options?.fields) {
         this.queryParams.fields = Array.isArray(options.fields) ? options.fields.join(",") : options.fields
       }
-      return await this.requestWithParams<any[]>(this.collectionName + "/all", this.buildQueryParams());
+      return await this.requestWithParams<any[]>(pathSegment(this.collectionName) + "/all", this.buildQueryParams());
     } catch (error) {
       throw new CollectionError('getAll', this.collectionName, error as Error);
     }
@@ -240,7 +243,7 @@ export class Collection {
 
   async count(): Promise<number> {
     try {
-      const response = await this.requestWithParams<{ count: number }>(`${this.collectionName}/count`, this.buildQueryParams());
+      const response = await this.requestWithParams<{ count: number }>(`${pathSegment(this.collectionName)}/count`, this.buildQueryParams());
       return response.count;
     } catch (error) {
       throw new CollectionError('count', this.collectionName, error as Error);
@@ -248,11 +251,8 @@ export class Collection {
   }
   
   async getOne(id: string | RecordID, options?: { expand?: string | string[] }): Promise<any> {
-    const resolvedId = typeof id === 'string' ? id : RecordIDToString(id);
-    if (!resolvedId) {
-      throw new Error("ID must be provided");
-    }
     try {
+      const resolvedId = this.ownRecordID(id);
       const queryParams: any = {};
 
       // Handle expand parameter
@@ -292,18 +292,15 @@ export class Collection {
       formData.append("record", JSON.stringify(data))
       return await this.httpService.request
         .withBody(formData)
-        .post(this.collectionName);
+        .post(pathSegment(this.collectionName));
     } catch (error) {
       throw new CollectionError("create", this.collectionName, error as Error);
     }
   }
 
   async update(id: string | RecordID, data: Record<string, any>): Promise<any> {
-    const resolvedId = typeof id === 'string' ? id : RecordIDToString(id);
-    if (!resolvedId) {
-      throw new Error("ID must be provided");
-    }
     try {
+      const resolvedId = this.ownRecordID(id);
       const formData = new FormData();
 
       for (const [key, value] of Object.entries(data)) {
@@ -339,11 +336,8 @@ export class Collection {
   }
 
   async delete(id: string | RecordID): Promise<any> {
-    const resolvedId = typeof id === 'string' ? id : RecordIDToString(id);
-    if (!resolvedId) {
-      throw new Error("ID must be provided");
-    }
     try {
+      const resolvedId = this.ownRecordID(id);
       return await this.httpService.request.delete(encodeURIComponent(resolvedId));
     } catch (error) {
       throw new CollectionError('delete', this.collectionName, error as Error);

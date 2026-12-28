@@ -1,4 +1,4 @@
-import { HTTPService } from "../services/http.service.js";
+import { HTTPService, pathSegment } from "../services/http.service.js";
 import { Process, ProcessTrigger } from "../types/processes.models.js";
 import { RecordID, RecordIDToString } from "../types/recordID.models.js";
 
@@ -42,7 +42,7 @@ export class Processes {
    */
   public async changeTriggers(id: RecordID, triggers: ProcessTrigger[]): Promise<Process> {
     let stringID = RecordIDToString(id); 
-    return await this.httpService.request.withJSON({ triggers } as unknown as Record<string, unknown>).put(`processes/triggers/${stringID}`);
+    return await this.httpService.request.withJSON({ triggers } as unknown as Record<string, unknown>).put(`processes/triggers/${pathSegment(stringID)}`);
   }
 }
 

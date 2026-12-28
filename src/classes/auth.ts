@@ -1,11 +1,17 @@
-import { HTTPService, appUserStorageKey } from "../services/http.service.js";
+import { HTTPException, HTTPService, appUserStorageKey, identityOf, pathSegment, tokenStorageKey } from "../services/http.service.js";
 import { jwtDecode } from "jwt-decode";
 import { Action, ActionResponse, ChangePasswordResponse, Feature, Group, LoginResponse, PermissionResponse, ResetPasswordResponse, SuccessResponse, UpdateUserInput, User, ValidateJWTResponse } from "../types/auth.models.js";
+
+// Whether a server lacks the route asked for: MACHHUB answers an unknown path
+// with 404, 405 or its own web page, which is not JSON.
+function lacksRoute(e: unknown): boolean {
+  if (e instanceof HTTPException) return e.status === 404 || e.status === 405;
+  return e instanceof SyntaxError;
+}
 
 export class Auth {
   private httpService: HTTPService;
   private applicationID: string;
-  private readonly AUTH_TOKEN_KEY_PREFIX = "x-machhub-auth-tkn";
 
   constructor(httpService: HTTPService, applicationID: string) {
     this.httpService = httpService;
@@ -13,9 +19,7 @@ export class Auth {
   }
 
   private getStorageKey(): string {
-    return this.applicationID
-      ? `${this.AUTH_TOKEN_KEY_PREFIX}-${this.applicationID}`
-      : this.AUTH_TOKEN_KEY_PREFIX;
+    return tokenStorageKey(this.applicationID);
   }
 
   public async login(username: string, password: string): Promise<LoginResponse | undefined> {
@@ -74,7 +78,9 @@ export class Auth {
       return res
     }
     catch (e: unknown) {
-      // Backward compatibility for older API versions.
+      // Backward compatibility for older API versions, which have no scoped
+      // route. Any other failure is not an answer about this scope.
+      if (!lacksRoute(e)) throw new Error("failed to checkAction : " + (e as Error).message);
       try {
         const encodedFeature = encodeURIComponent(feature);
         const res: ActionResponse = await this.httpService.request.get(`/auth/permission/action/feature/${encodedFeature}`);
@@ -94,7 +100,9 @@ export class Auth {
       return res
     }
     catch (e: unknown) {
-      // Backward compatibility for older API versions.
+      // Backward compatibility for older API versions, which have no scoped
+      // route. Any other failure is not an answer about this scope.
+      if (!lacksRoute(e)) throw new Error("failed to checkPermission : " + (e as Error).message);
       try {
         const encodedFeature = encodeURIComponent(feature);
         const encodedAction = encodeURIComponent(action);
@@ -107,6 +115,7 @@ export class Auth {
   }
 
   public async changePassword(oldPassword: string, newPassword: string): Promise<ChangePasswordResponse> {
+    const caller = identityOf(this.httpService.tokens.get(this.getStorageKey()));
     try {
       const res: ChangePasswordResponse = await this.httpService.request.withJSON({
         oldPassword: oldPassword,
@@ -115,8 +124,9 @@ export class Auth {
 
       // A password change revokes the caller's old tokens and returns a fresh one.
       // Store it the way login does, or the next request fails with 401. Older
-      // servers send no tkn, so the stored token is left alone.
-      if (res.tkn) {
+      // servers send no tkn, so the stored token is left alone. So it is when
+      // the caller signed out, or someone else signed in, while this ran.
+      if (res.tkn && identityOf(this.httpService.tokens.get(this.getStorageKey())) === caller) {
         this.httpService.tokens.set(this.getStorageKey(), res.tkn);
       }
       return res;
@@ -131,7 +141,7 @@ export class Auth {
   }
 
   public async getUserById(userId: string): Promise<User> {
-    return await this.httpService.request.get(`/auth/user/${userId}`);
+    return await this.httpService.request.get(`/auth/user/${pathSegment(userId)}`);
   }
 
   public async createUser(firstName: string, lastName: string, username: string, email: string, password: string, number: string, userImage: string): Promise<User> {
@@ -160,19 +170,19 @@ export class Auth {
     if (data.userImage !== undefined) body.userImage = data.userImage;
     if (data.groupIDs !== undefined) body.groupIDs = data.groupIDs;
 
-    return await this.httpService.request.withJSON(body).put(`/auth/user/${userId}`);
+    return await this.httpService.request.withJSON(body).put(`/auth/user/${pathSegment(userId)}`);
   }
 
   // Soft-deletes a user (marks deleted, removes group/permission memberships).
   // Scoped to the caller's domain.
   public async deleteUser(userId: string): Promise<SuccessResponse> {
-    return await this.httpService.request.delete(`/auth/user/${userId}`);
+    return await this.httpService.request.delete(`/auth/user/${pathSegment(userId)}`);
   }
 
   // Generates a new random password for the user and returns it. Scoped to the
   // caller's domain.
   public async resetPassword(userId: string): Promise<ResetPasswordResponse> {
-    return await this.httpService.request.post(`/auth/user/${userId}/reset-password`);
+    return await this.httpService.request.post(`/auth/user/${pathSegment(userId)}/reset-password`);
   }
 
   public async getGroups(): Promise<Group[]> {
@@ -187,7 +197,7 @@ export class Auth {
   }
 
   public async addUserToGroup(userId: string, groupId: string): Promise<ActionResponse> {
-    return await this.httpService.request.post(`/auth/group/${groupId}/user/${userId}`);
+    return await this.httpService.request.post(`/auth/group/${pathSegment(groupId)}/user/${pathSegment(userId)}`);
   }
 
   public async addPermissionsToGroup(group_id: string, permissions: Feature[]): Promise<ActionResponse> {

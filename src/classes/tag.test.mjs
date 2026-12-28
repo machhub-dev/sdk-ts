@@ -14,7 +14,6 @@ import { Tag } from '../../dist/classes/tag.js';
 function serviceWithFakeClient() {
 	const service = new MQTTService('ws://unused');
 	service.client = new EventEmitter();
-	service['attachMessageListener']();
 	return service;
 }
 

@@ -1,4 +1,4 @@
-import { HTTPService } from "../services/http.service.js";
+import { HTTPService, pathSegment } from "../services/http.service.js";
 import type {
   AIClientChange,
   AIClientChangeStatus,
@@ -88,7 +88,7 @@ export class AIClients {
 
   /** Deletes one of the person's keys. A client using it stops working at once. */
   async removeKey(id: string): Promise<void> {
-    await this.httpService.request.delete(`${BASE}/keys/${id}`);
+    await this.httpService.request.delete(`${BASE}/keys/${pathSegment(id)}`);
   }
 
   /** The person's changes that wait for them. */

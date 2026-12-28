@@ -35,8 +35,8 @@ import { SDK, type SDKConfig } from '@machhub-dev/sdk-ts';
 
 const config: SDKConfig = {
   application_id: 'your-app-id',
-  httpUrl: 'http://localhost:6188', // optional, defaults to http://localhost:6188
-  mqttUrl: 'ws://localhost:180',    // optional, defaults to ws://localhost:180
+  httpUrl: 'http://localhost:6188', // optional; the page's own host in a browser, else http://localhost:6188
+  mqttUrl: 'ws://localhost:180',    // optional; the page's own host in a browser, else ws://localhost:180
   developer_key: 'your-dev-key',   // optional
 };
 
@@ -107,7 +107,7 @@ await sdk.auth.login(username, password);
 sessions.set(sessionId, sdk);
 ```
 
-On sign-out, call `sdk.auth.logout()` and remove the entry. Do not call `sdk.Close()` for one person: all instances in a process share one MQTT connection, so it ends live tags for everyone.
+On sign-out, call `sdk.auth.logout()` and `sdk.Close()`, and remove the entry. Each instance has its own live-data connection, so this does not touch anyone else's.
 
 ### Collection
 
@@ -403,7 +403,7 @@ Name the app's approval page in `machhub.app.json`. A change's link then opens i
 
 ### Closing
 
-A Node script or test calls `sdk.Close()` when done, or the MQTT connection keeps the process running.
+The live-data (MQTT) connection opens when it is first used: a subscribe, a publish, or a look at `sdk.tag.connected`. A Node script or test that used it calls `sdk.Close()` when done, or it keeps the process running.
 
 ## Testing
 

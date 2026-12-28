@@ -1,4 +1,4 @@
-import { HTTPException, HTTPService } from "../services/http.service.js";
+import { HTTPException, HTTPService, identityOf } from "../services/http.service.js";
 import type {
   ChatAnswer,
   ChatAskOptions,
@@ -55,6 +55,9 @@ export class Chat {
   private decisions = new Map<string, PendingDecision>();
   private turns: ChatTurn[] = [];
   private closed = false;
+  // Who the session, socket and turns belong to; null before the first connect.
+  private owner: string | null = null;
+  private unwatch: (() => void) | null = null;
 
   constructor(httpService: HTTPService, options: ChatOptions = {}) {
     this.httpService = httpService;
@@ -87,6 +90,7 @@ export class Chat {
   async ask(question: string, options: ChatAskOptions = {}): Promise<ChatAnswer> {
     if (this.closed) throw new Error("This chat is closed.");
     if (!question.trim()) throw new Error("Ask a question.");
+    this.dropIfNotOwner();
     if (this.current) throw Object.assign(new Error("Wait for this answer first."), { code: "busy" });
     await this.open();
     const turn: ChatTurn = { question, at: new Date() };
@@ -104,6 +108,7 @@ export class Chat {
 
   /** The questions and answers of this chat, oldest first. */
   async history(): Promise<ChatTurn[]> {
+    this.dropIfNotOwner();
     return this.turns.map((t) => ({ ...t }));
   }
 
@@ -111,6 +116,20 @@ export class Chat {
   close(): void {
     this.closed = true;
     this.teardown();
+  }
+
+  private signedIn(): string {
+    return identityOf(this.httpService.tokens.get(this.httpService.tokenStorageKey));
+  }
+
+  // The chat is one person's. After a sign-out, or a sign-in as someone else,
+  // the next person starts with a new session and no turns.
+  private dropIfNotOwner(): void {
+    if (this.owner === null || this.owner === this.signedIn()) return;
+    this.owner = null;
+    this.session = undefined;
+    if (this.socket) this.teardown();
+    this.turns = [];
   }
 
   // ── socket ────────────────────────────────────────────────────────────
@@ -126,6 +145,8 @@ export class Chat {
 
   private async connect(): Promise<void> {
     if (!this.WS) throw new Error("This environment has no WebSocket.");
+    const owner = (this.owner = this.signedIn());
+    const changed = () => Object.assign(new Error("The sign-in changed. Ask again."), { code: "sign_in" });
     let ticket: { ticket: string; session_id: string };
     try {
       ticket = await this.httpService.request
@@ -134,6 +155,7 @@ export class Chat {
     } catch (e) {
       throw refusal(e);
     }
+    if (this.signedIn() !== owner) throw changed();
     this.session = ticket.session_id;
     const base = String((this.httpService as any).url?.href ?? "").replace(/\/$/, "");
     const url = new URL(base + "/assistant/ws/" + encodeURIComponent(ticket.session_id));
@@ -144,8 +166,14 @@ export class Chat {
       const ws = new this.WS(url.toString());
       let opened = false;
       ws.onopen = () => {
+        if (this.signedIn() !== owner) {
+          reject(changed());
+          ws.close();
+          return;
+        }
         opened = true;
         this.socket = ws;
+        this.unwatch = this.httpService.tokens.onChange(() => this.dropIfNotOwner());
         this.keepalive = setInterval(() => this.send({ type: "ping" }), KEEPALIVE_MS);
         // Never what keeps a Node process alive.
         (this.keepalive as any)?.unref?.();
@@ -249,9 +277,12 @@ export class Chat {
 
   private confirmRequest(m: any): ChatConfirmRequest {
     const actionId: string = m.action_id;
+    const asked = this.socket;
     const decide = (type: "confirm" | "decline") =>
       new Promise<void>((resolve, reject) => {
-        if (!this.socket) {
+        this.dropIfNotOwner();
+        // Only on the connection that asked, so never as another person.
+        if (!this.socket || this.socket !== asked) {
           reject(new Error("The chat closed; nothing was changed."));
           return;
         }
@@ -293,6 +324,8 @@ export class Chat {
 
   private dropped(): void {
     this.stopKeepalive();
+    this.unwatch?.();
+    this.unwatch = null;
     for (const [, d] of this.decisions) d.reject(new Error("The chat closed; nothing was changed."));
     this.decisions.clear();
     this.finish((t) => {

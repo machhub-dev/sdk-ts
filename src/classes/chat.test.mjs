@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { Chat, ChatMessages } from '../../dist/classes/chat.js';
-import { HTTPException } from '../../dist/services/http.service.js';
+import { HTTPException, TokenStore } from '../../dist/services/http.service.js';
 
-function http(calls, reply) {
+function http(calls, reply, tokens = new TokenStore()) {
 	const params = {
 		withJSON(body) {
 			this.body = body;
@@ -23,6 +23,8 @@ function http(calls, reply) {
 	};
 	return {
 		url: new URL('https://plant.example/apps/hmi/machhub'),
+		tokens,
+		tokenStorageKey: 'token',
 		get request() {
 			return { ...params };
 		}

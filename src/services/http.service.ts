@@ -1,4 +1,5 @@
 import { unescapeRecordIDPart } from "../types/recordID.models.js";
+import { jwtDecode } from "jwt-decode";
 import { CLIENT_HEADER_NAME, CLIENT_HEADER_VALUE } from "../version.js";
 // Where the signed-in identity's bearer token is kept. `applicationID` is the
 // bare id or the "domains:" form.
@@ -11,6 +12,31 @@ export function tokenStorageKey(applicationID: string): string {
 // the token.
 export function appUserStorageKey(applicationID: string): string {
     return `${tokenStorageKey(applicationID)}-app-user`;
+}
+
+/**
+ * Who a token stands for, so a fresh token of the same person is told from
+ * another person's. "" when there is no token; a token that is not a readable
+ * JWT stands only for itself.
+ */
+export function identityOf(token: string | null): string {
+    if (!token) return "";
+    try {
+        const { id, sub, username, col, dom } = jwtDecode<Record<string, unknown>>(token);
+        if (id || sub || username) return JSON.stringify([id, sub, username, col, dom]);
+    } catch {
+        // Not a JWT.
+    }
+    return token;
+}
+
+/**
+ * An id or name as one segment of a request path. ":" and the other characters
+ * a path may hold stay as they are, because some routes read the id undecoded.
+ * withQuery refuses "." and "..", which no encoding covers.
+ */
+export function pathSegment(value: string): string {
+    return encodeURIComponent(value).replace(/%(3A|40|24|26|2B|2C|3B|3D)/g, (c) => decodeURIComponent(c));
 }
 
 // The page's localStorage, or null outside a browser. Newer Node.js versions have
@@ -30,6 +56,13 @@ function pageStorage(): Storage | null {
  */
 export class TokenStore {
     private memory: Map<string, string> = new Map();
+    private listeners = new Set<() => void>();
+
+    /** Calls `listener` after this instance signs in or out. Returns a function that stops it. */
+    public onChange(listener: () => void): () => void {
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
+    }
 
     public get(key: string): string | null {
         const page = pageStorage();
@@ -40,12 +73,14 @@ export class TokenStore {
         const page = pageStorage();
         if (page) page.setItem(key, value);
         else this.memory.set(key, value);
+        for (const listener of this.listeners) listener();
     }
 
     public remove(key: string): void {
         const page = pageStorage();
         if (page) page.removeItem(key);
         else this.memory.delete(key);
+        for (const listener of this.listeners) listener();
     }
 }
 
@@ -135,6 +170,10 @@ class RequestParameters {
     }
 
     private withQuery(path: string, query?: Record<string, string>): URL {
+        // new URL() would resolve these and send the request to another route.
+        if (path.split("/").some((part) => /^(\.|%2e){1,2}$/i.test(part))) {
+            throw new Error('An id or name cannot be "." or "..".');
+        }
         const newPath = "/" + [this.base.pathname, path].map(pathPart => pathPart.replace(/(^\/|\/$)/g, "")).join("/");
         const newURL = new URL(newPath, this.base);
 

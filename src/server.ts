@@ -162,6 +162,25 @@ async function answer<Args>(name: string, handler: ToolHandler<Args>, body: Buff
   }
 }
 
+// The whole body, or null as soon as it passes MAX_BODY_BYTES: the call is not
+// verified yet, so no more than that is held in memory.
+async function readBody(request: Request): Promise<Buffer | null> {
+  if (!request.body) return Buffer.alloc(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      void reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
 function assertName(name: string): void {
   if (!/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(name)) {
     throw new Error(`"${name}" is not a tool name: use letters, digits, _ and -, starting with a letter`);
@@ -185,8 +204,8 @@ export function defineTool<Args = Record<string, any>>(
   assertName(name);
   return async (input) => {
     const request = "request" in input ? input.request : input;
-    const body = Buffer.from(await request.arrayBuffer());
-    const out = body.length > MAX_BODY_BYTES
+    const body = await readBody(request);
+    const out = body === null
       ? failure(413, "The arguments are too large.")
       : await answer(name, handler, body, request.headers.get(TOOL_ASSERTION_HEADER), request.headers.get(TOOL_KEY_HEADER));
     return new Response(out.body, { status: out.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });

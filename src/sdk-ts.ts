@@ -42,60 +42,6 @@ class HTTPClient {
   }
 }
 
-// Core MQTT client class
-class MQTTClient {
-  private mqttService: MQTTService;
-  private static instance: MQTTClient | undefined;
-
-  private constructor(mqttService: MQTTService) {
-    this.mqttService = mqttService;
-  }
-
-  /**
-   * Creates a new MQTTClient instance
-   * @param applicationID The ID for your application
-   * @param mqttUrl The base URL for MQTT connection (default = ws://localhost:180)
-   */
-  static async getInstance(applicationID?: string, mqttUrl: string = "ws://localhost:180", developerKey?: string): Promise<MQTTClient> {
-    // if (!applicationID) {
-    //   applicationID = process.env.APP_ID;
-    //   if (!applicationID) {
-    //     throw new Error("Application ID is required. Set it via the APP_ID environment variable or pass it as a parameter.");
-    //   }
-    // }
-    if (!this.instance) {
-      const mqttService = await MQTTService.getInstance(mqttUrl, developerKey);
-      this.instance = new MQTTClient(mqttService); // Use the constructor to initialize the instance
-    }
-    return this.instance;
-  }
-
-  /** Ends the shared MQTT connection, so the next getInstance makes a new one. */
-  static reset(): void {
-    MQTTService.resetInstance();
-    this.instance = undefined;
-  }
-
-  /**
-   * Subscribes to live tag data updates
-   * @param topic The tag topic
-   * @param callback The callback function for data updates
-   */
-  async subscribeLiveData(topic: string, callback: (data: any) => void): Promise<any> {
-    return this.mqttService.addTopicHandler(topic, callback);
-  }
-
-  /**
-   * Publishes a message to a specific topic
-   * @param topic The topic to publish to
-   * @param data The data to publish
-   * @param retain Whether the broker should retain the message (default: true)
-   */
-  async publish(topic: string, data: any, retain: boolean = true): Promise<any> {
-    return this.mqttService.publish(topic, data, retain);
-  }
-}
-
 export interface SDKConfig {
   /** The Workspace's id. MACHHUB 1 called a Workspace a domain, and this its application id. */
   application_id: string;
@@ -109,7 +55,7 @@ export interface SDKConfig {
 // SDK Class
 export class SDK {
   private http: HTTPClient | null = null;
-  private mqtt: MQTTClient | null = null;
+  private mqtt: MQTTService | null = null;
   private _historian: Historian | null = null;
   private _tag: Tag | null = null;
   private _auth: Auth | null = null;
@@ -184,8 +130,12 @@ export class SDK {
 
       this.applicationID = application_id;
 
-      // The URLs come from window.location in a browser, otherwise localhost.
-      const urls = hostingUrls(envCfg, typeof window !== 'undefined' ? window.location : undefined);
+      // The URLs come from window.location in a browser. Elsewhere they are a
+      // local MACHHUB's own ports when the caller names its Workspace, and the
+      // Designer's proxy, which supplies the Workspace, when it does not.
+      const urls = typeof window === 'undefined' && config.application_id
+        ? { httpUrl: "http://localhost:6188", mqttUrl: "ws://localhost:180" }
+        : hostingUrls(envCfg, typeof window !== 'undefined' ? window.location : undefined);
       if (!config.httpUrl) config.httpUrl = urls.httpUrl;
       if (!config.mqttUrl) config.mqttUrl = urls.mqttUrl;
 
@@ -199,10 +149,14 @@ export class SDK {
         this.tokensOrigin = origin;
       }
       this.http = new HTTPClient(this.applicationID, httpUrl, config.developer_key, envCfg.runtimeID, this.tokens);
-      this.mqtt = await MQTTClient.getInstance(this.applicationID, mqttUrl, config.developer_key);
+      // Initialize again with the same broker and key keeps the subscriptions.
+      if (this.mqtt?.url !== mqttUrl || this.mqtt.developerKey !== config.developer_key) {
+        this.mqtt?.end();
+        this.mqtt = new MQTTService(mqttUrl, config.developer_key);
+      }
 
-      this._historian = new Historian(this.http["httpService"], this.mqtt["mqttService"]);
-      this._tag = new Tag(this.http["httpService"], this.mqtt["mqttService"]);
+      this._historian = new Historian(this.http["httpService"], this.mqtt);
+      this._tag = new Tag(this.http["httpService"], this.mqtt);
       this._auth = new Auth(this.http["httpService"], this.applicationID);
       this._processes = new Processes(this.http["httpService"]);
       this._workspace = new Workspace(this.http["httpService"]);
@@ -254,12 +208,13 @@ export class SDK {
    * Getter for `processes`. Ensures `processes` is accessed only after initialization.
    */
   /**
-   * Ends the SDK's MQTT connection. A browser app need not call it; a Node
-   * script or test does, or the connection keeps the process running.
+   * Ends this instance's MQTT connection, which opens when live data is first
+   * used. A browser app need not call it; a Node script or test that used live
+   * data does, or the connection keeps the process running.
    * Initialize again to use the SDK after it.
    */
   public Close(): void {
-    MQTTClient.reset();
+    this.mqtt?.end();
     this.mqtt = null;
   }
 
@@ -415,7 +370,7 @@ export class SDK {
     if (!this.http) {
       throw new Error("SDK is not initialized. Call `Initialize` before accessing collection.");
     }
-    return new Collection(this.http["httpService"], this.mqtt ? this.mqtt["mqttService"] : null, collectionName);
+    return new Collection(this.http["httpService"], this.mqtt, collectionName);
   }
 
   /**
