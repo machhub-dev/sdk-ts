@@ -16,9 +16,17 @@ function http(calls, reply, tokens = new TokenStore()) {
 			this.body = body;
 			return this;
 		},
+		async get(path, query) {
+			calls.push({ method: 'GET', path, query });
+			return reply(path, query, 'GET');
+		},
 		async post(path, query) {
 			calls.push({ path, query, body: this.body });
-			return reply(path, query);
+			return reply(path, query, 'POST');
+		},
+		async delete(path, query) {
+			calls.push({ method: 'DELETE', path, query });
+			return reply(path, query, 'DELETE');
 		}
 	};
 	return {
@@ -196,4 +204,188 @@ test('one question at a time', async () => {
 	await tick();
 	await assert.rejects(chat.ask('Second'), { code: 'busy' });
 	chat.close();
+});
+
+test('agent and tools options are sent in the ticket body and inline handlers run', async () => {
+	const calls = [];
+	const sockets = [];
+	const chat = new Chat(http(calls, ticket), {
+		agent: 'plant-helper',
+		session: 'cb-42',
+		tools: [
+			{
+				name: 'navigate',
+				description: 'Navigate to a screen',
+				params: { type: 'object', properties: { route: { type: 'string' } }, required: ['route'], additionalProperties: false },
+				handler: ({ route }) => ({ navigated: route })
+			},
+			{
+				name: 'read_filter',
+				description: 'Read current filter'
+			}
+		],
+		WebSocket: socketClass(sockets)
+	});
+	chat.ask('Go to alarms').catch(() => {});
+	await tick();
+	await tick();
+	assert.equal(calls[0].path, 'assistant/ticket');
+	assert.deepEqual(calls[0].query, { session: 'cb-42' });
+	assert.deepEqual(calls[0].body, {
+		agent: 'plant-helper',
+		session: 'cb-42',
+		tools: [
+			{
+				name: 'navigate',
+				description: 'Navigate to a screen',
+				params: { type: 'object', properties: { route: { type: 'string' } }, required: ['route'], additionalProperties: false }
+			},
+			{
+				name: 'read_filter',
+				description: 'Read current filter'
+			}
+		]
+	});
+
+	sockets[0].reply({ type: 'client_tool', call_id: 'c-nav', name: 'navigate', args: { route: '/alarms' } });
+	await tick();
+	const res = sockets[0].sent.find((m) => m.type === 'client_tool_result');
+	assert.deepEqual(res, { type: 'client_tool_result', call_id: 'c-nav', result: { navigated: '/alarms' } });
+	chat.close();
+});
+
+test('3-arg handle registers schema pre-connect and sends register_tools mid-session', async () => {
+	const calls = [];
+	const sockets = [];
+	const chat = new Chat(http(calls, ticket), { agent: 'plant-helper', WebSocket: socketClass(sockets) });
+
+	// Pre-connect registration goes in assistant/ticket body
+	chat.handle(
+		'zoom_chart',
+		{ description: 'Zoom chart', params: { type: 'object', properties: { range: { type: 'string' } } } },
+		({ range }) => ({ zoomed: range })
+	);
+
+	chat.ask('Zoom to 24h').catch(() => {});
+	await tick();
+	await tick();
+	assert.deepEqual(calls[0].body, {
+		agent: 'plant-helper',
+		tools: [{ name: 'zoom_chart', description: 'Zoom chart', params: { type: 'object', properties: { range: { type: 'string' } } } }]
+	});
+
+	// Mid-session registration sends register_tools over the open socket
+	chat.handle(
+		'highlight_row',
+		{ description: 'Highlight row', params: { type: 'object', properties: { id: { type: 'string' } } } },
+		({ id }) => ({ row: id })
+	);
+	assert.deepEqual(sockets[0].sent.at(-1), {
+		type: 'register_tools',
+		tools: [
+			{ name: 'zoom_chart', description: 'Zoom chart', params: { type: 'object', properties: { range: { type: 'string' } } } },
+			{ name: 'highlight_row', description: 'Highlight row', params: { type: 'object', properties: { id: { type: 'string' } } } }
+		]
+	});
+
+	sockets[0].reply({ type: 'client_tool', call_id: 'c-row', name: 'highlight_row', args: { id: 'r7' } });
+	await tick();
+	const result = sockets[0].sent.find((m) => m.type === 'client_tool_result');
+	assert.deepEqual(result, { type: 'client_tool_result', call_id: 'c-row', result: { row: 'r7' } });
+	chat.close();
+});
+
+test('sessions lists persisted sessions and deleteSession removes them', async () => {
+	const calls = [];
+	const chat = new Chat(
+		http(calls, (path, query, method) => {
+			if (method === 'GET' && path === 'assistant/sessions') {
+				return {
+					sessions: [
+						{
+							session_id: 'cb-1',
+							agent_id: 'agents:bot1',
+							title: 'Line 3 scrap',
+							turn_count: 3,
+							created_at: '2026-01-01T10:00:00Z',
+							updated_at: '2026-01-01T10:05:00Z'
+						}
+					]
+				};
+			}
+			if (method === 'DELETE' && path === 'assistant/sessions/cb-1') {
+				return { deleted: true };
+			}
+			if (method === 'DELETE' && path === 'assistant/sessions/missing') {
+				throw new HTTPException(404, 'Not Found', JSON.stringify({ code: 'not_found', message: 'Session not found.' }));
+			}
+			return {};
+		}),
+		{ agent: 'plant-helper', session: 'cb-1', WebSocket: socketClass([]) }
+	);
+
+	const list = await chat.sessions();
+	assert.equal(calls[0].method, 'GET');
+	assert.equal(calls[0].path, 'assistant/sessions');
+	assert.deepEqual(calls[0].query, { agent: 'plant-helper' });
+	assert.equal(list.length, 1);
+	assert.equal(list[0].sessionId, 'cb-1');
+	assert.equal(list[0].agentId, 'agents:bot1');
+	assert.equal(list[0].title, 'Line 3 scrap');
+	assert.equal(list[0].turnCount, 3);
+	assert.ok(list[0].createdAt instanceof Date);
+	assert.ok(list[0].updatedAt instanceof Date);
+
+	const ok = await chat.deleteSession();
+	assert.equal(ok, true);
+	assert.equal(calls[1].method, 'DELETE');
+	assert.equal(calls[1].path, 'assistant/sessions/cb-1');
+	assert.deepEqual(calls[1].query, { agent: 'plant-helper' });
+
+	const missing = await chat.deleteSession('missing');
+	assert.equal(missing, false);
+});
+
+test('history hydrates from server when local turns are empty and falls back on 404', async () => {
+	const calls = [];
+	const chat = new Chat(
+		http(calls, () => ({
+			session_id: 'cb-9',
+			agent_id: 'agents:bot1',
+			turns: [
+				{
+					question: 'Shift summary?',
+					answer: 'Produced 1200 units.',
+					trace_id: 'run-1',
+					tool_calls: 2,
+					at: '2026-01-02T08:00:00Z'
+				}
+			]
+		})),
+		{ agent: 'plant-helper', session: 'cb-9', WebSocket: socketClass([]) }
+	);
+
+	const h1 = await chat.history();
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].method, 'GET');
+	assert.equal(calls[0].path, 'assistant/sessions/cb-9');
+	assert.deepEqual(calls[0].query, { agent: 'plant-helper' });
+	assert.equal(h1.length, 1);
+	assert.equal(h1[0].question, 'Shift summary?');
+	assert.deepEqual(h1[0].answer, { text: 'Produced 1200 units.', citations: [], traceId: 'run-1', toolCalls: 2 });
+	assert.ok(h1[0].at instanceof Date);
+
+	// Subsequent call returns cached turns without re-fetching
+	const h2 = await chat.history();
+	assert.equal(calls.length, 1);
+	assert.equal(h2.length, 1);
+
+	// 404 / error falls back gracefully to empty local turns
+	const missingChat = new Chat(
+		http([], () => {
+			throw new HTTPException(404, 'Not Found', JSON.stringify({ code: 'not_found' }));
+		}),
+		{ session: 'cb-404', WebSocket: socketClass([]) }
+	);
+	assert.deepEqual(await missingChat.history(), []);
 });

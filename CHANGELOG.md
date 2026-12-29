@@ -33,7 +33,7 @@ For MACHHUB 2. Published under the npm tag `next`; `latest` stays on 1.x.
 
 - `sdk.notifications`: send through the Workspace's channels, and read channels, recipients, templates and delivery history.
 - `sdk.alarms`: the live list, history, acknowledge and shelve.
-- `sdk.chat()`: a hosted app's own AI chat.
+- `sdk.chat()`: a hosted app's own AI chat. It can name an agent switched on as a chatbot, register client tools as it runs, and list, reopen and delete saved chats.
 - `sdk.aiClients`: a person's MCP address, keys and approvals, inside the app.
 - `sdk.explorer`: read, preview and apply the Explorer document.
 - `sdk.server`: the server's version and capabilities.

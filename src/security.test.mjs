@@ -374,3 +374,30 @@ test('defineTool stops reading a body that is too large', async () => {
 	assert.equal(res.status, 413);
 	assert.ok(sent < 2 << 20, `${sent} bytes read`);
 });
+
+test('turns read back from the server stay with the person who read them', async (t) => {
+	let arrived;
+	const wait = new Promise((r) => (arrived = r));
+	let release;
+	const held = new Promise((r) => (release = r));
+	const turns = { body: { turns: [{ question: 'mine?', answer: 'secret' }] } };
+	const { http, key } = setup(t, async (c) => {
+		if (!c.path.endsWith('/s-late')) return turns;
+		arrived();
+		await held;
+		return turns;
+	});
+	http.tokens.set(key, ana());
+	const chat = new Chat(http, { session: 's-1', WebSocket: class {} });
+	assert.equal((await chat.history()).length, 1);
+	http.tokens.set(key, ben);
+	assert.deepEqual(await chat.history(), [], 'the next person does not see them');
+
+	http.tokens.set(key, ana());
+	const late = new Chat(http, { session: 's-late', WebSocket: class {} });
+	const asked = late.history();
+	await wait;
+	http.tokens.set(key, ben);
+	release();
+	assert.deepEqual(await asked, [], 'an answer after the sign-in changed is dropped');
+});

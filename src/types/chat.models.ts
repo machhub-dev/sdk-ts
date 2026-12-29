@@ -44,6 +44,28 @@ export interface ChatConfirmRequest {
 /** A tool the app runs itself, in the operator's screen. */
 export type ChatClientTool = (args: Record<string, any>) => unknown | Promise<unknown>;
 
+/** Schema for a client tool declared to the assistant. */
+export interface ChatClientToolSchema {
+  description?: string;
+  params?: Record<string, any>;
+}
+
+/** A client tool definition with an optional inline handler. */
+export interface ChatClientToolSpec extends ChatClientToolSchema {
+  name: string;
+  handler?: ChatClientTool;
+}
+
+/** Summary of a persisted chat session returned by `chat.sessions()`. */
+export interface ChatSessionSummary {
+  sessionId: string;
+  agentId: string;
+  title: string;
+  turnCount: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
 export interface ChatAskOptions {
   /** Knowledge sources to narrow to; only the agent's own are used. */
   sources?: string[];
@@ -52,8 +74,12 @@ export interface ChatAskOptions {
 }
 
 export interface ChatOptions {
+  /** Target any enabled Chatbot by slug, name, or record ID; omitted uses the hosted app's Default Chatbot or App Agent. */
+  agent?: string;
   /** Reuse a chat session id to continue it. */
   session?: string;
+  /** Client tools to register with the assistant for this chat. */
+  tools?: ChatClientToolSpec[];
   /** A WebSocket constructor, where there is no global one. */
   WebSocket?: any;
 }
