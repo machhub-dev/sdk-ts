@@ -26,6 +26,6 @@ export type { AlarmPriority, AlarmStateName, AlarmEventType, AlarmRule, AlarmSta
 export { Notifications } from "./classes/notifications.js";
 export type { NotificationFormat, NotificationPriority, NotificationDeliveryStatus, NotificationChannelType, NotificationChannel, NotificationRecipient, NotificationTemplateVariant, NotificationTemplate, NotificationAttempt, NotificationDelivery, NotificationDeliveryQuery, NotificationDeliveryPage, SendNotificationRequest, SendNotificationDelivery, SendNotificationResult } from "./types/notifications.models.js";
 export { Chat, ChatMessages } from "./classes/chat.js";
-export type { ChatAnswer, ChatAskOptions, ChatOptions, ChatCitation, ChatClientTool, ChatConfirmRequest, ChatError, ChatEvents, ChatTurn } from "./types/chat.models.js";
+export type { ChatAnswer, ChatAskOptions, ChatOptions, ChatCitation, ChatClientTool, ChatClientToolSchema, ChatClientToolSpec, ChatConfirmRequest, ChatError, ChatEvents, ChatSessionSummary, ChatTurn } from "./types/chat.models.js";
 export { Server, type ServerInfo } from "./classes/server.js";
 export { SDK_VERSION, CLIENT_HEADER_NAME, CLIENT_HEADER_VALUE } from "./version.js";

@@ -4,9 +4,11 @@ import type {
   ChatAskOptions,
   ChatOptions,
   ChatClientTool,
+  ChatClientToolSchema,
   ChatConfirmRequest,
   ChatError,
   ChatEvents,
+  ChatSessionSummary,
   ChatTurn,
 } from "../types/chat.models.js";
 
@@ -45,12 +47,14 @@ interface PendingDecision {
 export class Chat {
   private httpService: HTTPService;
   private WS: any;
+  private agent?: string;
   private session?: string;
   private socket: any = null;
   private opening: Promise<void> | null = null;
   private keepalive: ReturnType<typeof setInterval> | null = null;
   private listeners = new Map<string, Set<Listener>>();
   private tools = new Map<string, ChatClientTool>();
+  private toolSchemas = new Map<string, ChatClientToolSchema>();
   private current: PendingTurn | null = null;
   private decisions = new Map<string, PendingDecision>();
   private turns: ChatTurn[] = [];
@@ -58,8 +62,18 @@ export class Chat {
 
   constructor(httpService: HTTPService, options: ChatOptions = {}) {
     this.httpService = httpService;
+    this.agent = options.agent;
     this.session = options.session;
     this.WS = options.WebSocket ?? (globalThis as any).WebSocket;
+    for (const spec of options.tools ?? []) {
+      this.toolSchemas.set(spec.name, {
+        ...(spec.description !== undefined ? { description: spec.description } : {}),
+        ...(spec.params !== undefined ? { params: spec.params } : {}),
+      });
+      if (spec.handler) {
+        this.tools.set(spec.name, spec.handler);
+      }
+    }
   }
 
   /** Listens for an event; returns a function that stops listening. */
@@ -73,9 +87,29 @@ export class Chat {
   /**
    * Runs a client tool the manifest lists, when the model asks for it. What
    * it returns goes back to the model; a throw goes back as an error.
+   * Passing a schema registers the tool dynamically (and updates an open socket).
    */
-  handle(name: string, tool: ChatClientTool): void {
-    this.tools.set(name, tool);
+  handle(name: string, tool: ChatClientTool): void;
+  handle(name: string, schema: ChatClientToolSchema, tool: ChatClientTool): void;
+  handle(
+    name: string,
+    schemaOrTool: ChatClientToolSchema | ChatClientTool,
+    maybeTool?: ChatClientTool,
+  ): void {
+    if (typeof schemaOrTool === "function") {
+      this.tools.set(name, schemaOrTool);
+      return;
+    }
+    if (maybeTool) {
+      this.tools.set(name, maybeTool);
+    }
+    this.toolSchemas.set(name, {
+      ...(schemaOrTool.description !== undefined ? { description: schemaOrTool.description } : {}),
+      ...(schemaOrTool.params !== undefined ? { params: schemaOrTool.params } : {}),
+    });
+    if (this.socket && this.socket.readyState === 1) {
+      this.send({ type: "register_tools", tools: this.buildToolSpecs() });
+    }
   }
 
   /** The chat session id, once the chat has connected. */
@@ -102,8 +136,78 @@ export class Chat {
     if (this.current) this.send({ type: "cancel" });
   }
 
+  /** Lists persisted chat sessions for this chatbot. */
+  async sessions(): Promise<ChatSessionSummary[]> {
+    const query = this.agent ? { agent: this.agent } : undefined;
+    const res = await this.httpService.request.get<{ sessions?: any[] } | any[]>(
+      "assistant/sessions",
+      query,
+    );
+    const list = Array.isArray(res) ? res : (res?.sessions ?? []);
+    return list.map((s: any): ChatSessionSummary => ({
+      sessionId: s.session_id ?? "",
+      agentId: s.agent_id ?? "",
+      title: s.title ?? "",
+      turnCount: s.turn_count ?? 0,
+      ...(s.created_at ? { createdAt: new Date(s.created_at) } : {}),
+      ...(s.updated_at ? { updatedAt: new Date(s.updated_at) } : {}),
+    }));
+  }
+
+  /** Deletes a persisted chat session (defaults to the current session). */
+  async deleteSession(sessionId?: string): Promise<boolean> {
+    const id = sessionId ?? this.session;
+    if (!id) return false;
+    const query = this.agent ? { agent: this.agent } : undefined;
+    try {
+      const res = await this.httpService.request.delete<{ deleted?: boolean }>(
+        `assistant/sessions/${encodeURIComponent(id)}`,
+        query,
+      );
+      const deleted = res?.deleted !== undefined ? Boolean(res.deleted) : true;
+      if (deleted && id === this.session) {
+        this.turns = [];
+      }
+      return deleted;
+    } catch (e) {
+      if (e instanceof HTTPException && e.status === 404) return false;
+      throw e;
+    }
+  }
+
   /** The questions and answers of this chat, oldest first. */
   async history(): Promise<ChatTurn[]> {
+    if (this.turns.length === 0 && this.session) {
+      try {
+        const query = this.agent ? { agent: this.agent } : undefined;
+        const res = await this.httpService.request.get<{ turns?: any[] }>(
+          `assistant/sessions/${encodeURIComponent(this.session)}`,
+          query,
+        );
+        if (Array.isArray(res?.turns)) {
+          this.turns = res.turns.map((t: any): ChatTurn => ({
+            question: t.question ?? "",
+            ...(t.answer !== undefined && t.answer !== null
+              ? {
+                  answer: {
+                    text: typeof t.answer === "string" ? t.answer : (t.answer.text ?? ""),
+                    citations: Array.isArray(t.citations)
+                      ? t.citations
+                      : Array.isArray(t.answer?.citations)
+                        ? t.answer.citations
+                        : [],
+                    ...(t.trace_id !== undefined ? { traceId: t.trace_id } : {}),
+                    ...(t.tool_calls !== undefined ? { toolCalls: t.tool_calls } : {}),
+                  },
+                }
+              : {}),
+            at: t.at ? new Date(t.at) : new Date(),
+          }));
+        }
+      } catch {
+        // Fall back to local turns when the session does not exist or cannot be reached.
+      }
+    }
     return this.turns.map((t) => ({ ...t }));
   }
 
@@ -126,10 +230,19 @@ export class Chat {
 
   private async connect(): Promise<void> {
     if (!this.WS) throw new Error("This environment has no WebSocket.");
+    const toolSpecs = this.buildToolSpecs();
+    const ticketBody: Record<string, unknown> =
+      this.agent || toolSpecs.length > 0
+        ? {
+            ...(this.agent ? { agent: this.agent } : {}),
+            ...(this.session ? { session: this.session } : {}),
+            ...(toolSpecs.length > 0 ? { tools: toolSpecs } : {}),
+          }
+        : {};
     let ticket: { ticket: string; session_id: string };
     try {
       ticket = await this.httpService.request
-        .withJSON({})
+        .withJSON(ticketBody)
         .post("assistant/ticket", this.session ? { session: this.session } : undefined);
     } catch (e) {
       throw refusal(e);
@@ -165,6 +278,18 @@ export class Chat {
         this.dropped();
       };
     });
+  }
+
+  private buildToolSpecs(): Array<{ name: string; description?: string; params?: Record<string, any> }> {
+    const specs: Array<{ name: string; description?: string; params?: Record<string, any> }> = [];
+    for (const [name, schema] of this.toolSchemas) {
+      specs.push({
+        name,
+        ...(schema.description !== undefined ? { description: schema.description } : {}),
+        ...(schema.params !== undefined ? { params: schema.params } : {}),
+      });
+    }
+    return specs;
   }
 
   private send(frame: Record<string, unknown>): void {
