@@ -3,6 +3,7 @@ import { RecordID } from "../types/recordID.models.js";
 import {
   CreateFolderInput,
   Deleted,
+  FolderFiles,
   FolderRecord,
   Item,
   ItemRecord,
@@ -94,6 +95,15 @@ export class Workspace {
   /** Deletes an empty folder; one with anything in it answers 409. Needs MACHHUB 2. */
   async deleteFolder(id: string | RecordID): Promise<Deleted> {
     return await this.httpService.request.delete<Deleted>(`tree/folders/${segment(id)}`);
+  }
+
+  /**
+   * Ensures a folder's files collection exists and returns its collection name
+   * for `sdk.collection(collection)`. Safe to call repeatedly. Needs edit on
+   * the folder; a developer key needs the records write scope. Needs MACHHUB 2.
+   */
+  async folderFiles(folder: string | RecordID): Promise<FolderFiles> {
+    return await this.httpService.request.put<FolderFiles>(`tree/folders/${segment(folder)}/files`);
   }
 
   /**

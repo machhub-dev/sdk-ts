@@ -109,6 +109,15 @@ export interface Deleted {
   deleted: boolean;
 }
 
+/** A folder's files collection, ready for `sdk.collection(collection)`. */
+export interface FolderFiles {
+  folder_id: string;
+  collection_id: string;
+  collection: string;
+  knowledge_base: boolean;
+  count: number;
+}
+
 /** One version of a versioned item, without its content. */
 export interface VersionSummary {
   n: number;

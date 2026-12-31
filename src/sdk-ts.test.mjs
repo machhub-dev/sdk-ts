@@ -68,3 +68,25 @@ test('in Node the token from login is sent as a Bearer token until logout', asyn
 		globalThis.fetch = realFetch;
 	}
 });
+
+test('X-Machhub-Runtime-Id header is omitted when runtimeID is empty', async () => {
+	const { HTTPService } = await import('../dist/services/http.service.js');
+	const withoutId = new HTTPService('http://sdk.test', '', 'app1', undefined, '');
+	const withId = new HTTPService('http://sdk.test', '', 'app1', undefined, 'rt-123');
+
+	const seen = [];
+	const realFetch = globalThis.fetch;
+	globalThis.fetch = async (url, init) => {
+		seen.push(init?.headers ?? {});
+		return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
+	};
+	try {
+		await withoutId.request.get('/ping');
+		assert.equal('X-Machhub-Runtime-Id' in seen.at(-1), false);
+
+		await withId.request.get('/ping');
+		assert.equal(seen.at(-1)['X-Machhub-Runtime-Id'], 'rt-123');
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+});

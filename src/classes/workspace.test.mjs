@@ -29,6 +29,10 @@ function stand(calls, reply) {
 			calls.push({ method: 'PATCH', path, body: this.body });
 			return reply(path);
 		},
+		async put(path) {
+			calls.push({ method: 'PUT', path, body: this.body });
+			return reply(path);
+		},
 		async delete(path) {
 			calls.push({ method: 'DELETE', path });
 			return reply(path);
@@ -95,6 +99,7 @@ test('folder writes send their paths and bodies, ids from either form', async ()
 	await ws.updateFolder('folders:a', { order: 2 });
 	await ws.moveFolder('folders:a', 'folders:b');
 	await ws.deleteFolder('folders:a');
+	await ws.folderFiles({ Table: 'folders', ID: 'a' });
 	await ws.moveItem({ Table: 'items', ID: 'i' }, 'folders:b');
 	assert.deepEqual(calls, [
 		{ method: 'POST', path: 'tree/folders', body: { name: 'Line 3', parent_id: 'folders:p' } },
@@ -103,6 +108,7 @@ test('folder writes send their paths and bodies, ids from either form', async ()
 		{ method: 'PATCH', path: 'tree/folders/folders%3Aa', body: { order: 2 } },
 		{ method: 'POST', path: 'tree/folders/folders%3Aa/move', body: { parent_id: 'folders:b' } },
 		{ method: 'DELETE', path: 'tree/folders/folders%3Aa' },
+		{ method: 'PUT', path: 'tree/folders/folders%3Aa/files', body: undefined },
 		{ method: 'POST', path: 'items/items%3Ai/move', body: { folder_id: 'folders:b' } }
 	]);
 	await assert.rejects(() => ws.updateFolder('folders:a', {}), /Nothing to change/);
