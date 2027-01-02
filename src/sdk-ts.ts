@@ -14,6 +14,7 @@ import { AIClients } from "./classes/ai-clients.js";
 import { Explorer } from "./classes/explorer.js";
 import { Alarms } from "./classes/alarms.js";
 import { Notifications } from "./classes/notifications.js";
+import { MessagingService } from "./classes/messaging.js";
 import { Chat } from "./classes/chat.js";
 import type { ChatOptions } from "./types/chat.models.js";
 import { Server } from "./classes/server.js";
@@ -66,6 +67,7 @@ export class SDK {
   private _explorer: Explorer | null = null;
   private _alarms: Alarms | null = null;
   private _notifications: Notifications | null = null;
+  private _messaging: MessagingService | null = null;
   private _server: Server | null = null;
   // Constructed eagerly, unlike the services above: `log` needs no HTTP or MQTT
   // client, so it must work before (and without) Initialize.
@@ -165,6 +167,7 @@ export class SDK {
       this._explorer = new Explorer(this.http["httpService"]);
       this._alarms = new Alarms(this.http["httpService"]);
       this._notifications = new Notifications(this.http["httpService"]);
+      this._messaging = new MessagingService(this.http["httpService"]);
       this._server = new Server(this.http["httpService"]);
     } catch (error: any) {
       console.error("Failed to initialize:", error);
@@ -281,6 +284,18 @@ export class SDK {
       throw new Error("SDK is not initialized. Call `Initialize` before accessing `notifications`.");
     }
     return this._notifications;
+  }
+
+  /**
+   * The Workspace's omnichannel Messaging Channels: configure providers
+   * (WhatsApp, Instagram, Messenger, TikTok, Telegram, Web Chat), manage
+   * templates, inspect events, simulate inbound messages, and send replies.
+   */
+  public get messaging(): MessagingService {
+    if (!this._messaging) {
+      throw new Error("SDK is not initialized. Call `Initialize` before accessing `messaging`.");
+    }
+    return this._messaging;
   }
 
   /**

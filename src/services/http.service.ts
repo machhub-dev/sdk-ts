@@ -269,7 +269,7 @@ class RequestParameters {
     }
 
     public withRuntimeID(): RequestParameters {
-        if (!this.runtimeID) return this;
+        if (!this.runtimeID || !this.runtimeID.trim()) return this;
         this.setHeader("X-Machhub-Runtime-Id", this.runtimeID);
         return this;
     }

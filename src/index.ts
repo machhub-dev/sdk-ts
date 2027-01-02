@@ -25,6 +25,33 @@ export { Alarms } from "./classes/alarms.js";
 export type { AlarmPriority, AlarmStateName, AlarmEventType, AlarmRule, AlarmState, AlarmLive, AlarmLiveSnapshot, AlarmOccurrence, AlarmEvent, AlarmPage, AlarmHistoryQuery, AlarmActionResult, AlarmSubscribeOptions } from "./types/alarm.models.js";
 export { Notifications } from "./classes/notifications.js";
 export type { NotificationFormat, NotificationPriority, NotificationDeliveryStatus, NotificationChannelType, NotificationChannel, NotificationRecipient, NotificationTemplateVariant, NotificationTemplate, NotificationAttempt, NotificationDelivery, NotificationDeliveryQuery, NotificationDeliveryPage, SendNotificationRequest, SendNotificationDelivery, SendNotificationResult } from "./types/notifications.models.js";
+export { MessagingService } from "./classes/messaging.js";
+export type {
+  MessagingProvider,
+  MessagingChannelMode,
+  MessagingFieldType,
+  MessagingFieldSpec,
+  MessagingProviderDescriptor,
+  MessagingChannelStatus,
+  MessagingChannel,
+  CreateMessagingChannelInput,
+  UpdateMessagingChannelInput,
+  MessagingEventDirection,
+  MessagingEventKind,
+  MessagingEventStatus,
+  MessagingEvent,
+  MessagingEventsFilter,
+  SimulateInboundInput,
+  MessagingTemplateCategory,
+  MessagingTemplateStatus,
+  MessagingTemplateButton,
+  MessagingTemplate,
+  CreateMessagingTemplateInput,
+  MessagingSendInput,
+  MessagingSendResult,
+  MessagingVerifyResult,
+  MessagingOverview,
+} from "./types/messaging.models.js";
 export { Chat, ChatMessages } from "./classes/chat.js";
 export type { ChatAnswer, ChatAskOptions, ChatOptions, ChatCitation, ChatClientTool, ChatClientToolSchema, ChatClientToolSpec, ChatConfirmRequest, ChatError, ChatEvents, ChatSessionSummary, ChatTurn } from "./types/chat.models.js";
 export { Server, type ServerInfo } from "./classes/server.js";
